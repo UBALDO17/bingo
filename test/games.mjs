@@ -33,7 +33,7 @@ async function phone(tag) {
 }
 const act = (p, a, i = 0) => p.locator(`[data-act="${a}"]`).nth(i).click();
 const off = (p) => p.locator('[data-act="auto"][data-v="0"]').click(); // these games call by hand
-const callBingo = async (p) => { await act(p, "bingo"); await act(p, "yesbingo"); };
+const callBingo = (p) => act(p, "bingo");
 const hasLine = (p) => p.evaluate(() => [...document.querySelectorAll(".card")].some((c) => {
   const on = [...c.querySelectorAll(".grid > *")].map((e) => e.classList.contains("on")), five = [0, 1, 2, 3, 4];
   return five.some((r) => five.every((k) => on[r * 5 + k]) || five.every((k) => on[k * 5 + r])) || five.every((k) => on[k * 6]) || five.every((k) => on[4 + k * 4]);
@@ -69,7 +69,6 @@ async function cardsAndRealBalls() {
 async function falseClaimEraseReload() {
   const { host, code } = await newGame(); const ben = await join(code, "Ben"); await act(ben, "ready");
   await host.waitForSelector("text=1 player, 1 card"); await act(host, "next"); await off(host); await lastBall(ben);
-  await act(ben, "bingo"); await ben.shot("24-ask"); await act(ben, "close"); // "No" sends nothing
   const plain = await ben.locator(".bingo").evaluate((e) => e.className + getComputedStyle(e).animationName);
   await callBingo(ben); await ben.waitForSelector("text=Check your card again"); assert.equal(await ben.locator("text=more stamp").count(), 0);
   assert.equal(await host.locator("#claim").count(), 0); // too early: the announcer hears nothing
@@ -157,6 +156,22 @@ async function pauseGame() {
   await host.waitForSelector('.stage p:text-is("2 of 75 called")'); // calls again by itself
 }
 
+async function cardsKeptForNextDay() {
+  const one = await newGame(), p = await join(one.code, "Kay"), numbers = () => p.locator(".grid > *").allInnerTexts();
+  await act(p, "addrandom"); await act(p, "ready"); await one.host.waitForSelector("text=1 player, 2 cards");
+  await act(one.host, "next"); await off(one.host); await lastBall(p); await p.locator(".grid button").first().click();
+  const mine = await numbers();
+  // Next day, same game: both phones closed and opened again from the first page.
+  await Promise.all([one.host.goto("about:blank"), p.goto("about:blank")]);
+  await one.host.goto(url); await act(one.host, "resume"); await one.host.waitForSelector(".stage");
+  await p.goto(url); await p.shot("27-back"); await act(p, "again"); await lastBall(p);
+  assert.deepEqual(await numbers(), mine); assert.equal(await p.locator(".grid button.on").count(), 1);
+  // Another day, new game with a new code: the same cards are offered, without stamps.
+  const two = await newGame(); await p.goto("about:blank"); await p.goto(`${url}#${two.code}`); assert.equal(await p.inputValue("#name"), "Kay");
+  await p.click("text=Get my cards"); await p.waitForSelector("text=your cards from last time"); await p.shot("28-kept"); await act(p, "ready");
+  await two.host.waitForSelector("text=1 player, 2 cards"); assert.deepEqual(await numbers(), mine); assert.equal(await p.locator(".grid button.on").count(), 0);
+}
+
 async function twoPrizes() {
   const { host, code } = await newGame(); const ana = await join(code, "Ana"); await act(ana, "ready"); await host.waitForSelector("text=1 player, 1 card");
   await act(host, "pattern", 0); await host.waitForSelector("text=Keep at least one"); // the last one can't be switched off
@@ -194,7 +209,7 @@ async function manyCardsStayPut() {
   await act(p, "page", 2); assert.equal(await p.locator(".grid button.on").count(), 1); // stamps stay with their card
 }
 
-const t0 = Date.now(), games = [cardsAndRealBalls, falseClaimEraseReload, winAndNewRound, twoPrizes, wrongCode, manyCardsStayPut, autoCall, pauseGame];
+const t0 = Date.now(), games = [cardsAndRealBalls, falseClaimEraseReload, winAndNewRound, twoPrizes, wrongCode, manyCardsStayPut, autoCall, pauseGame, cardsKeptForNextDay];
 const res = await Promise.allSettled(games.map((g) => g()));
 res.forEach((r, i) => console.log(r.status === "fulfilled" ? "PASS" : "FAIL", games[i].name, r.reason?.stack?.slice(0, 700) ?? ""));
 console.log("page errors:", errors.length ? errors : "none", `${Math.round((Date.now() - t0) / 1000)}s`);
