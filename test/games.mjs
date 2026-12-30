@@ -76,7 +76,7 @@ async function falseClaimEraseReload() {
   await ben.shot("6-stamped");
   assert.equal(await ben.locator(".bingo").evaluate((e) => e.className + getComputedStyle(e).animationName), plain, "button must not give the win away");
   await callBingo(ben);
-  await host.waitForSelector(".verdict.bad"); await host.shot("7-false"); await act(host, "nowin");
+  await host.waitForSelector(".verdict.bad"); await host.shot("7-false"); await ben.waitForSelector("#checking .verdict.bad"); await act(host, "nowin");
   await ben.waitForSelector("text=Not yet. Still waiting");
   const cell = ben.locator(".grid button").first(), on = () => ben.locator(".grid button.on").count();
   await cell.click(); assert.equal(await cell.getAttribute("aria-pressed"), "false");
@@ -111,10 +111,14 @@ async function winAndNewRound() {
   await ana.setViewportSize({ width: 375, height: 667 }); await act(ana, "called"); await ana.shot("21-board");
   assert.ok(await ana.evaluate(() => { const v = document.querySelector(".veil"); return v.scrollHeight <= v.clientHeight; }), "called numbers fit without scrolling"); await act(ana, "close");
   await callBingo(ana); await host.waitForSelector(".verdict.good"); await host.shot("10-claim");
+  const shownCard = (p, id) => p.locator(id + " .mini .grid > *").evaluateAll((l) => l.map((e) => e.innerText + e.className));
+  await cy.waitForSelector("#checking .verdict.good"); await cy.shot("29-everyone-sees");
+  assert.deepEqual(await shownCard(cy, "#checking"), await shownCard(host, "#claim"), "players see the same card as the announcer");
+  await act(cy, "hidecheck"); await cy.waitForSelector("#checking", { state: "detached" }); // can go back to their own cards
   const said = await host.evaluate(() => window.said); assert.ok(said.includes("Bingo! Ana has bingo!"), said.join("|"));
   assert.match(said[0], /^[BINGO], \d+\.$/); console.log("announcer says:", said[0]);
   await ana.setViewportSize({ width: 1280, height: 900 }); await ana.shot("18-laptop"); await ana.setViewportSize({ width: 360, height: 700 });
-  await act(host, "win"); await cy.waitForSelector("text=Ana won"); await ana.waitForSelector(".claimer"); await ana.shot("11-winner");
+  await act(host, "win"); await cy.waitForSelector("#winner:has-text('Ana won!')"); await cy.shot("30-winner-other"); await ana.waitForSelector("#winner"); await ana.shot("11-winner");
   await act(ana, "close"); await act(host, "newround");
   await ana.waitForFunction(() => !document.querySelector(".grid button.on")); await ana.waitForSelector("text=Change cards");
 }
@@ -150,7 +154,7 @@ async function pauseGame() {
   await p.locator(".grid button").first().click(); assert.equal(await p.locator(".grid button.on").count(), 1); // stamping still works
   await host.reload(); await host.waitForSelector(".stage .paused"); assert.equal(await count(), n); // stays paused after a reload
   for (let i = 1; i < 5; i++) await p.locator(".grid button").nth(i).click();
-  await host.waitForSelector(".offline", { state: "detached" }); await callBingo(p); await host.waitForSelector("#claim"); await act(host, "nowin");
+  await host.waitForSelector(".offline", { state: "detached" }); await callBingo(p); await host.waitForSelector("#claim"); await act(host, "nowin"); await p.waitForSelector("#checking", { state: "detached" });
   await host.waitForTimeout(5500); assert.equal(await count(), n, "a checked claim must not end the pause");
   await act(host, "resumecalls"); await p.waitForSelector(".caller .paused", { state: "detached" });
   await host.waitForSelector('.stage p:text-is("2 of 75 called")'); // calls again by itself
@@ -186,7 +190,7 @@ async function twoPrizes() {
       await ana.locator(`.grid button[aria-label$=" ${n}"]`).click();
     }
   }
-  const claim = async (text) => { await callBingo(ana); await host.waitForSelector(`.verdict.good:has-text("${text}")`); await act(host, "win"); await ana.waitForSelector(".claimer"); await act(ana, "close"); };
+  const claim = async (text) => { await callBingo(ana); await host.waitForSelector(`.verdict.good:has-text("${text}")`); await act(host, "win"); await ana.waitForSelector("#winner"); await act(ana, "close"); };
   await callAndStamp(nums.slice(0, 5)); await claim("Any line");
   assert.equal(await host.locator('.dock [data-act="newround"]').count(), 0); // prizes left, so the round goes on
   await ana.shot("14-one-won"); await host.shot("15-one-won");

@@ -77,7 +77,7 @@ let sendTimer = null, autoTimer = null;
 function startHost(saved) {
   H = saved ?? { code: newCode(), round: 1, patterns: ["line"], called: [], players: {}, claims: [], voice: true, manual: false, auto: 0 };
   H.patterns ??= [H.pattern]; // games saved when only one could be chosen
-  H.claims.forEach((c) => { c.pats ??= [H.pattern]; c.at ??= 0; });
+  H.claims.forEach((c) => { c.pats ??= [H.pattern]; c.at ??= 0; c.card ??= H.players[c.pid]?.cards[c.ci]; });
   H.autoPref ??= 5; // seconds; H.auto is what runs right now, off until the announcer taps something
   H.auto = 0; view = "host"; ui = {}; saveHost();
   history.replaceState(null, "", `${location.pathname}#announcer`);
@@ -95,7 +95,7 @@ function publish() {
   room.send("state", {
     round: H.round, patterns: H.patterns, called: H.called, paused: !!H.paused,
     roster: Object.fromEntries(Object.entries(H.players).map(([id, p]) => [id, p.rev])),
-    claims: H.claims.map(({ cid, pid, name, status, missing, pats, at }) => ({ cid, pid, name, status, missing, pats, at })),
+    claims: H.claims.map(({ cid, pid, name, status, missing, pats, at, ok, card, ci, set, late }) => ({ cid, pid, name, status, missing, pats, at, ...(status === "no" ? {} : { ok, card, ci, set, late }) })),
   });
 }
 const publishSoon = () => { sendTimer ??= setTimeout(publish, 200); };
@@ -120,7 +120,7 @@ function onClaim(m) {
   const base = { cid: m.cid.slice(0, 16), pid: m.pid, name: p.name, at: H.called.length }, open = openPatterns(H, m.pid);
   if (!open.length) { H.claims.push({ ...base, status: "no", pats: [], missing: [] }); return saveHost(); }
   const r = checkClaim(p.cards, open, H.called);
-  H.claims.push({ ...base, status: "open", ...r });
+  H.claims.push({ ...base, status: "open", ...r, card: p.cards[r.ci], late: p.late });
   stopAuto(); saveHost(); fanfare();
   navigator.vibrate?.([200, 100, 200]);
   say(r.ok ? `Bingo! ${p.name} has bingo!${H.patterns.length > 1 ? ` ${listNames(r.pats)}.` : ""}` : `${p.name} says bingo! But the card is not complete yet.`, true);
@@ -178,8 +178,13 @@ function startPlayer(code, name) {
 }
 const hello = () => room?.send("hello", { id: P.id, name: P.name, rev: P.rev, cards: P.rev ? P.cards : [] });
 const sendClaim = () => room?.send("claim", { cid: P.claim, pid: P.id, round: P.round });
+const ints = (a, lo, hi) => (Array.isArray(a) ? a.filter((n) => Number.isInteger(n) && n >= lo && n <= hi) : []);
+/** Messages end up on screen, so only well-formed values get through. */
+const cleanClaim = (c) => ({ cid: String(c?.cid), pid: String(c?.pid), name: cleanName(c?.name), status: String(c?.status), ok: !!c?.ok, at: Number(c?.at) || 0, late: Number(c?.late) || 0, ci: Number(c?.ci) || 0,
+  missing: ints(c?.missing, 1, 75), set: ints(c?.set, 0, 24), pats: (Array.isArray(c?.pats) ? c.pats : []).filter((k) => Object.hasOwn(PATTERNS, k)), card: isValidCard(c?.card) ? c.card : null });
 function onState(s) {
   if (!P || !s || !Array.isArray(s.called) || !Array.isArray(s.claims) || !Array.isArray(s.patterns) || !s.patterns.length || !s.patterns.every((k) => Object.hasOwn(PATTERNS, k))) return;
+  s = { ...s, round: Number(s.round) || 1, called: ints(s.called, 1, 75), claims: s.claims.map(cleanClaim) };
   const before = S; S = s; lastHeard = Date.now();
   if (s.round !== P.round) {
     if (P.round && P.cards.length) { ui.undo = []; toast("New round. Your card is clean."); }
@@ -194,6 +199,7 @@ function onState(s) {
     if (before && c.status === "win" && was(c.cid) !== "win") { ui.winner = c; if (c.pid === P.id) fanfare(); }
     if (before && c.status === "no" && was(c.cid) !== "no" && c.pid === P.id)
       toast(c.missing?.length ? `Not yet. Still waiting for ${c.missing.map(callName).join(", ")}.` : "The announcer said to keep playing.");
+    else if (before && c.status === "no" && was(c.cid) === "open") toast(`${c.name} doesn't have bingo yet. Keep playing!`);
   }
   render();
 }
@@ -291,15 +297,16 @@ function voiceSheet() {
     ${!H.voice ? "" : all.length ? `<p>Tap one to hear it.</p><div class="voices">${all.map((v) => `<button data-act="pickvoice" data-n="${esc(v.name)}" aria-pressed="${v === mine}">${esc(voiceLabel(v))}</button>`).join("")}</div>` : `<p>This phone doesn't offer a choice of voices here. For more, open the page in Chrome or Safari.</p>`}
     <button class="btn blue" data-act="close">Done</button>`);
 }
-function claimSheet(c) {
-  const p = H.players[c.pid], card = p.cards[c.ci];
-  const marks = card.map((n, i) => (H.called.includes(n) ? i : -1)).filter((i) => i >= 0);
-  return sheet("claim", "Bingo claim", `${c.ok ? confetti : ""}<p class="shout">BINGO!</p><h2 class="claimer">${esc(c.name)}</h2>
-    <p class="verdict ${c.ok ? "good" : "bad"}" role="status">${c.ok ? `Checked. This card wins${H.patterns.length > 1 ? `: ${listNames(c.pats)}` : ""}.` : `Not yet. Missing ${c.missing.slice(0, 6).map(callName).join(", ")}${c.missing.length > 6 ? ` and ${c.missing.length - 6} more` : ""}.`}</p>
-    ${p.late ? `<p class="note">This player's cards were added after ${plural(p.late, "number")} had been called.</p>` : ""}
-    <div class="mini">${cardHtml(card, c.ci, { marks, win: c.ok ? c.set : [] })}</div>
-    ${c.ok ? `<button class="btn red" data-act="win">Announce the winner</button><button class="btn white" data-act="nowin">Don't accept, keep playing</button>` : `<button class="btn blue" data-act="nowin">Keep playing</button>`}`);
+/** The called card with its result. The announcer and every player see the same thing. */
+function checkedCard(c, { called, patterns }) {
+  const hits = new Set(called.slice(0, c.at)), marks = c.card ? c.card.map((n, i) => (hits.has(n) ? i : -1)).filter((i) => i >= 0) : [];
+  return `<p class="shout">BINGO!</p><h2 class="claimer">${esc(c.name)}</h2>
+    <p class="verdict ${c.ok ? "good" : "bad"}" role="status">${c.ok ? `Checked. This card wins${patterns.length > 1 ? `: ${listNames(c.pats)}` : ""}.` : `Not yet. Missing ${c.missing.slice(0, 6).map(callName).join(", ")}${c.missing.length > 6 ? ` and ${c.missing.length - 6} more` : ""}.`}</p>
+    ${c.late ? `<p class="note">This player's cards were added after ${plural(c.late, "number")} had been called.</p>` : ""}
+    ${c.card ? `<div class="mini">${cardHtml(c.card, c.ci, { marks, win: c.ok ? c.set : [] })}</div>` : ""}`;
 }
+const claimSheet = (c) => sheet("claim", "Bingo claim", `${c.ok ? confetti : ""}${checkedCard(c, H)}
+    ${c.ok ? `<button class="btn red" data-act="win">Announce the winner</button><button class="btn white" data-act="nowin">Don't accept, keep playing</button>` : `<button class="btn blue" data-act="nowin">Keep playing</button>`}`);
 
 function draftView() {
   const d = ui.draft, late = S?.called.length > 0;
@@ -336,16 +343,17 @@ function playView() {
   const anyMarks = P.marks.some((m) => m.length);
   return `<main class="player play"><header class="caller">
       ${last ? ball(last, "mid", `p${S.round}-${called.length}`) : `<span class="ball blank mid"></span>`}
-      <div class="said">${S?.paused ? `<strong class="paused" role="status">Paused</strong>` : last ? `<div class="tray">${called.slice(-5, -1).reverse().map((n) => ball(n, "tiny")).join("")}</div>` : `<p class="soon">${S ? "Waiting for the first number" : "Getting ready"}</p>`}
+      <div class="said">${S?.paused || checking ? `<strong class="paused" role="status">${checking ? "Checking" : "Paused"}</strong>` : last ? `<div class="tray">${called.slice(-5, -1).reverse().map((n) => ball(n, "tiny")).join("")}</div>` : `<p class="soon">${S ? "Waiting for the first number" : "Getting ready"}</p>`}
         <button class="chip" data-act="called">See all</button></div>
       ${S ? goals(S) : ""}</header>
-    ${netNote()}${checking && checking.pid !== P.id ? `<p class="won">${esc(checking.name)} called BINGO! Checking the card…</p>` : ""}
+    ${netNote()}
     <div class="row tools"><button class="btn small white" data-act="undo" ${ui.undo.length ? "" : "disabled"}>Undo</button><button class="btn small white" data-act="clearmarks" ${anyMarks ? "" : "disabled"}>Erase all</button>
       ${S && !called.length ? `<button class="btn small white" data-act="change">Change cards</button>` : ""}</div>
     ${pages > 1 ? `<div class="seg pages">${Array.from({ length: pages }, (_, i) => { const a = i * per + 1, z = Math.min(P.cards.length, a + per - 1); return `<button data-act="page" data-v="${i}" aria-pressed="${i === page}" aria-label="Show cards ${a} to ${z}">${i ? "" : "Cards "}${a === z ? a : `${a}–${z}`}</button>`; }).join("")}</div>` : ""}
     <div class="cards n${shown.length}">${shown.map(([c, ci]) => cardHtml(c, ci, { marks: P.marks[ci], act: "mark" })).join("")}</div>
     <div class="dock"><button class="btn red bingo" data-act="bingo" ${over || waiting ? "disabled" : ""}>${over ? (iWon ? "You won!" : "All prizes are won") : waiting ? "Telling the announcer…" : "BINGO!"}</button></div>
-    ${ui.winner ? sheet("winner", "Winner", `${confetti}<p class="shout">BINGO!</p><h2 class="claimer">${ui.winner.pid === P.id ? "You won!" : `${esc(ui.winner.name)} won`}</h2>${S.patterns.length > 1 ? `<p class="verdict good">${listNames(ui.winner.pats)}</p>` : ""}<button class="btn blue" data-act="close">OK</button>`)
+    ${checking && ui.hidden !== checking.cid ? sheet("checking", "Bingo check", `${checkedCard(checking, S)}<p>The announcer is deciding.</p><button class="btn blue" data-act="hidecheck">Back to my cards</button>`)
+      : ui.winner ? sheet("winner", "Winner", `${confetti}${checkedCard(ui.winner, S)}<p class="won">${ui.winner.pid === P.id ? "You won!" : `${esc(ui.winner.name)} won!`}</p><button class="btn blue" data-act="close">OK</button>`)
       : ui.board ? sheet("board", "Called numbers", `<h2>${called.length ? `${called.length} called` : "Nothing called yet"}</h2>${boardHtml(called)}<button class="btn blue" data-act="close">Back to my cards</button>`) : ""}</main>`;
 }
 
@@ -409,6 +417,7 @@ const actions = {
     if (m.includes(i)) m.splice(m.indexOf(i), 1); else m.push(i);
     savePlayer();
   },
+  hidecheck() { ui.hidden = S.claims.find((c) => c.status === "open")?.cid; },
   page(d) { ui.page = Number(d.v); },
   undo() { undoMark(); }, clearmarks() { snapshot(); P.marks = P.cards.map(() => []); savePlayer(); toast("Marks erased", true); },
   called() { ui.board = true; },
