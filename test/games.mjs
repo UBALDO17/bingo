@@ -93,10 +93,10 @@ async function winAndNewRound() {
     for (const c of (await ana.locator(`.grid button[aria-label$=" ${n}"]:not(.on)`).all()).reverse()) await c.click(); // last first: stamping one drops it from the match
     won = await ana.locator(".bingo.go").count() > 0;
   }
-  await host.shot("8-calling"); await ana.shot("9-ready"); for (const [w, h] of [[375, 667], [390, 844], [320, 568]]) {
+  await host.shot("8-calling"); await ana.shot("9-ready"); for (const [w, h] of [[375, 667], [390, 844], [320, 568], [740, 360]]) {
     await ana.setViewportSize({ width: w, height: h }); await ana.shot(`20-play-${w}`);
-    const m = await ana.evaluate(() => ({ page: document.documentElement.scrollHeight - innerHeight, cards: [...document.querySelectorAll(".card")].every((c) => { const r = c.getBoundingClientRect(), d = document.querySelector(".dock").getBoundingClientRect(); return r.top >= 0 && r.bottom <= d.top + 1; }), cell: (({ width, height }) => [Math.round(width), Math.round(height)])(document.querySelector(".grid button").getBoundingClientRect()) }));
-    console.log(`two cards at ${w}x${h}:`, JSON.stringify(m)); assert.ok(m.page <= 0, "page scrolls"); if (h >= 667) assert.ok(m.cards, "both cards visible");
+    const m = await ana.evaluate(() => ({ page: document.documentElement.scrollHeight - innerHeight, cards: [...document.querySelectorAll(".card")].every((c) => { const r = c.getBoundingClientRect(), d = document.querySelector(".dock").getBoundingClientRect(); return r.top >= 0 && r.bottom <= (innerHeight < 520 ? innerHeight : d.top + 1); }), cell: (({ width, height }) => [Math.round(width), Math.round(height)])(document.querySelector(".grid button").getBoundingClientRect()) }));
+    console.log(`two cards at ${w}x${h}:`, JSON.stringify(m)); assert.ok(m.page <= 0, "page scrolls"); assert.ok(m.cards, "both cards visible");
   }
   await ana.setViewportSize({ width: 375, height: 667 }); await act(ana, "called"); await ana.shot("21-board");
   assert.ok(await ana.evaluate(() => { const v = document.querySelector(".veil"); return v.scrollHeight <= v.clientHeight; }), "called numbers fit without scrolling"); await act(ana, "close");
@@ -137,7 +137,22 @@ async function twoPrizes() {
   await ana.waitForSelector(".bingo:has-text('You won!')"); await host.waitForSelector("text=All prizes are won");
 }
 
-const t0 = Date.now(), games = [cardsAndRealBalls, falseClaimEraseReload, winAndNewRound, twoPrizes, wrongCode];
+async function manyCardsStayPut() {
+  const { host, code } = await newGame(); const p = await join(code, "Mia");
+  for (let i = 0; i < 4; i++) await act(p, "addrandom"); await act(p, "ready"); await host.waitForSelector("text=1 player, 5 cards");
+  await act(host, "next"); await lastBall(p); assert.equal(await p.locator(".card").count(), 2);
+  const spot = () => p.evaluate(() => [...document.querySelectorAll(".caller, .card, .dock")].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); }).join("|") + "|" + scrollX + "," + scrollY);
+  const before = await spot(), cdp = await p.context().newCDPSession(p);
+  for (const [dx, dy] of [[0, -250], [0, 250], [-200, 0], [200, 0]]) { // real finger swipes on the cards
+    await cdp.send("Input.synthesizeScrollGesture", { x: 180, y: 350, xDistance: dx, yDistance: dy, gestureSourceType: "touch", speed: 2000 });
+    assert.equal(await spot(), before, "moved when swiped");
+  }
+  await p.shot("22-five-cards"); await act(p, "page", 2); assert.equal(await p.locator(".card").count(), 1);
+  await p.locator(".grid button").first().click(); await act(p, "page", 0); assert.equal(await p.locator(".grid button.on").count(), 0);
+  await act(p, "page", 2); assert.equal(await p.locator(".grid button.on").count(), 1); // stamps stay with their card
+}
+
+const t0 = Date.now(), games = [cardsAndRealBalls, falseClaimEraseReload, winAndNewRound, twoPrizes, wrongCode, manyCardsStayPut];
 const res = await Promise.allSettled(games.map((g) => g()));
 res.forEach((r, i) => console.log(r.status === "fulfilled" ? "PASS" : "FAIL", games[i].name, r.reason?.stack?.slice(0, 700) ?? ""));
 console.log("page errors:", errors.length ? errors : "none", `${Math.round((Date.now() - t0) / 1000)}s`);

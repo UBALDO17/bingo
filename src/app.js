@@ -317,6 +317,9 @@ function playView() {
   const mine = S?.claims.filter((c) => c.pid === P.id) ?? [], left = S ? openPatterns(S, P.id) : ["line"], over = !left.length, iWon = mine.some((c) => c.status === "win");
   const checking = S?.claims.find((c) => c.status === "open"), waiting = P.claim || mine.some((c) => c.status === "open");
   const complete = marked(), ready = complete && !complete.missing.length;
+  // No scrolling while playing: more cards than fit are split into pages with their own buttons.
+  const per = innerWidth >= 760 && innerHeight > 520 ? 4 : 2, pages = Math.ceil(P.cards.length / per), page = Math.min(ui.page ?? 0, pages - 1);
+  const shown = P.cards.map((c, ci) => [c, ci]).slice(page * per, page * per + per);
   const anyMarks = P.marks.some((m) => m.length);
   return `<main class="player play"><header class="caller">
       ${last ? ball(last, "mid", `p${S.round}-${called.length}`) : `<span class="ball blank mid"></span>`}
@@ -326,7 +329,8 @@ function playView() {
     ${netNote()}${checking && checking.pid !== P.id ? `<p class="won">${esc(checking.name)} called BINGO! Checking the card…</p>` : ""}
     <div class="row tools"><button class="btn small white" data-act="undo" ${ui.undo.length ? "" : "disabled"}>Undo</button><button class="btn small white" data-act="clearmarks" ${anyMarks ? "" : "disabled"}>Erase all</button>
       ${S && !called.length ? `<button class="btn small white" data-act="change">Change cards</button>` : ""}</div>
-    <div class="cards n${Math.min(P.cards.length, 3)}">${P.cards.map((c, ci) => cardHtml(c, ci, { marks: P.marks[ci], act: "mark" })).join("")}</div>
+    ${pages > 1 ? `<div class="seg pages">${Array.from({ length: pages }, (_, i) => { const a = i * per + 1, z = Math.min(P.cards.length, a + per - 1); return `<button data-act="page" data-v="${i}" aria-pressed="${i === page}" aria-label="Show cards ${a} to ${z}">${i ? "" : "Cards "}${a === z ? a : `${a}–${z}`}</button>`; }).join("")}</div>` : ""}
+    <div class="cards n${shown.length}">${shown.map(([c, ci]) => cardHtml(c, ci, { marks: P.marks[ci], act: "mark" })).join("")}</div>
     <div class="dock"><button class="btn red bingo ${ready && !over && !waiting ? "go" : ""}" data-act="bingo" ${over || waiting ? "disabled" : ""}>${over ? (iWon ? "You won!" : "All prizes are won") : waiting ? "Telling the announcer…" : "BINGO!"}</button></div>
     ${ui.winner ? sheet("winner", "Winner", `${confetti}<p class="shout">BINGO!</p><h2 class="claimer">${ui.winner.pid === P.id ? "You won!" : `${esc(ui.winner.name)} won`}</h2>${S.patterns.length > 1 ? `<p class="verdict good">${listNames(ui.winner.pats)}</p>` : ""}<button class="btn blue" data-act="close">OK</button>`)
       : ui.board ? sheet("board", "Called numbers", `<h2>${called.length ? `${called.length} called` : "Nothing called yet"}</h2>${boardHtml(called)}<button class="btn blue" data-act="close">Back to my cards</button>`) : ""}</main>`;
@@ -388,6 +392,7 @@ const actions = {
     if (m.includes(i)) m.splice(m.indexOf(i), 1); else m.push(i);
     savePlayer();
   },
+  page(d) { ui.page = Number(d.v); },
   undo() { undoMark(); }, clearmarks() { snapshot(); P.marks = P.cards.map(() => []); savePlayer(); toast("Marks erased", true); },
   called() { ui.board = true; },
   bingo() {
@@ -422,5 +427,6 @@ function route() {
   }
   render();
 }
+window.addEventListener("resize", () => { if (view === "player" && !ui.draft) render(); });
 window.addEventListener("hashchange", () => location.reload());
 route();
