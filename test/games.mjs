@@ -103,7 +103,7 @@ async function winAndNewRound() {
   assert.ok(await ana.evaluate(() => { const v = document.querySelector(".veil"); return v.scrollHeight <= v.clientHeight; }), "called numbers fit without scrolling"); await act(ana, "close");
   await act(ana, "bingo"); await host.waitForSelector(".verdict.good"); await host.shot("10-claim");
   const said = await host.evaluate(() => window.said); assert.ok(said.includes("Bingo! Ana has bingo!"), said.join("|"));
-  assert.match(said[0], /^([BINGO]), (\d+)\. \1, \d(, \d)?\.$/); console.log("announcer says:", said[0]);
+  assert.match(said[0], /^[BINGO], \d+\.$/); console.log("announcer says:", said[0]);
   await ana.setViewportSize({ width: 1280, height: 900 }); await ana.shot("18-laptop"); await ana.setViewportSize({ width: 360, height: 700 });
   await act(host, "win"); await cy.waitForSelector("text=Ana won"); await ana.waitForSelector(".claimer"); await ana.shot("11-winner");
   await act(ana, "close"); await act(host, "newround");
@@ -127,7 +127,7 @@ async function autoCall() {
   await act(host, "nowin"); await at(Number(held.split(" ")[0]) + 1); // carries on by itself
   const now = Number((await count()).split(" ")[0]); await host.locator('[data-act="auto"][data-v="3"]').click(); t = Date.now();
   await at(now + 1); took = Date.now() - t; assert.ok(took > 2500 && took < 4000, "3 seconds took " + took);
-  assert.match((await host.evaluate(() => window.said)).at(-1), /^[BINGO], \d+$/);
+  assert.match((await host.evaluate(() => window.said)).at(-1), /^[BINGO], \d+\.$/);
   await off(host); const n = await count(); await host.waitForTimeout(3500); assert.equal(await count(), n, "Off stops it");
 }
 

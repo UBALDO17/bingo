@@ -38,8 +38,7 @@ function tones(notes) {
   });
 }
 const chime = () => tones([[880, 0], [1175, 0.12]]);
-/** Said twice, the second time digit by digit, so 13 and 30 can't be mixed up. */
-const spoken = (n) => { const l = LETTERS[colOf(n)]; return `${l}, ${n}. ${l}, ${String(n).split("").join(", ")}.`; };
+const spoken = (n) => `${LETTERS[colOf(n)]}, ${n}.`;
 const fanfare = () => tones([[523, 0], [659, 0.13], [784, 0.26], [1047, 0.39]]);
 const voices = () => niceVoices(window.speechSynthesis?.getVoices() ?? []);
 const myVoice = () => { const all = voices(), saved = store.get("bingo:voice"); return all.find((v) => v.name === saved) ?? all[0]; };
@@ -136,7 +135,7 @@ function decide(status) {
 }
 function call(n) {
   if (!n || H.called.includes(n) || H.claims.some((c) => c.status === "open")) return;
-  H.called.push(n); saveHost(); publish(); if (H.voice) chime(); say(H.auto === 3 ? spoken(n).split(". ")[0] : spoken(n), true); render(); // no time to repeat at 3 seconds
+  H.called.push(n); saveHost(); publish(); if (H.voice) chime(); say(spoken(n), true); render();
 }
 function drawNext() {
   const left = Array.from({ length: 75 }, (_, i) => i + 1).filter((n) => !H.called.includes(n));
