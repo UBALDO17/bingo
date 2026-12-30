@@ -267,9 +267,10 @@ function hostView() {
       <section class="stage" aria-live="polite">${ball(last, "big", `b${H.round}-${n}`)}
         <div class="tray">${H.called.slice(-6, -1).reverse().map((x) => ball(x)).join("")}</div>
         <p>${n} of 75 called</p></section>
+      ${H.manual ? "" : `<div class="seg auto"><span>Auto call</span>${[[0, "Off"], [3, "3s"], [5, "5s"], [7, "7s"], [10, "10s"]].map(([v, l]) => `<button data-act="auto" data-v="${v}" aria-pressed="${H.auto === v}">${l}</button>`).join("")}</div>`}
       ${goals(H)}${allWon ? `<p class="won">${H.patterns.length > 1 ? "All prizes are won" : "This round is won"}. Start a new round when ready.</p>` : ""}`}
     ${n || H.manual ? boardHtml(H.called, H.manual ? "hit" : "") : ""}
-    ${n ? `${H.manual ? "" : `<div class="seg auto"><span>Auto call</span>${[[0, "Off"], [3, "3s"], [5, "5s"], [7, "7s"], [10, "10s"]].map(([v, l]) => `<button data-act="auto" data-v="${v}" aria-pressed="${H.auto === v}">${l}</button>`).join("")}</div>`}
+    ${n ? `
       <div class="row"><button class="btn small white" data-act="invite">Players and code</button><button class="btn small white" data-act="asknew">New round</button></div>` : ""}
     <div class="dock">${allWon ? `<button class="btn blue" data-act="newround">New round</button>` : ""}${H.manual ? `<p class="docknote">Tap the number on the board when you draw it</p>${n ? `<button class="btn white" data-act="unhit">Erase last</button>` : ""}` : `<button class="btn red" data-act="next" ${n >= 75 || open ? "disabled" : ""}>${n ? "Next number" : "Call the first number"}</button>`}</div>
     ${open ? claimSheet(open) : ui.voices ? voiceSheet() : ui.invite ? sheet("invite", "Players", `${share}${who}<button class="btn blue" data-act="close">Close</button>`)
