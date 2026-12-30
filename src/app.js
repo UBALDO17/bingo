@@ -79,6 +79,7 @@ function startHost(saved) {
   H = saved ?? { code: newCode(), round: 1, patterns: ["line"], called: [], players: {}, claims: [], voice: true, manual: false, auto: 0 };
   H.patterns ??= [H.pattern]; // games saved when only one could be chosen
   H.claims.forEach((c) => { c.pats ??= [H.pattern]; c.at ??= 0; });
+  H.autoPref ??= 5; // seconds; H.auto is what runs right now, off until the announcer taps something
   H.auto = 0; view = "host"; ui = {}; saveHost();
   history.replaceState(null, "", `${location.pathname}#announcer`);
   room = joinRoom(H.code, {
@@ -131,11 +132,11 @@ function decide(status) {
   if (!c) return;
   c.status = status;
   if (status === "win") { say(`${c.name} wins${H.patterns.length > 1 ? ` ${listNames(c.pats)}` : ""}! Congratulations!`); fanfare(); }
-  saveHost(); publish(); render();
+  startAuto(); saveHost(); publish(); render();
 }
 function call(n) {
   if (!n || H.called.includes(n) || H.claims.some((c) => c.status === "open")) return;
-  H.called.push(n); saveHost(); publish(); if (H.voice) chime(); say(spoken(n), true); render();
+  H.called.push(n); saveHost(); publish(); if (H.voice) chime(); say(H.auto === 3 ? spoken(n).split(". ")[0] : spoken(n), true); render(); // no time to repeat at 3 seconds
 }
 function drawNext() {
   const left = Array.from({ length: 75 }, (_, i) => i + 1).filter((n) => !H.called.includes(n));
@@ -143,6 +144,11 @@ function drawNext() {
   if (left.length <= 1) stopAuto();
 }
 function stopAuto() { clearTimeout(autoTimer); autoTimer = null; if (H) H.auto = 0; }
+const allPrizesWon = () => H.patterns.every((k) => H.claims.some((c) => c.status === "win" && c.pats.includes(k)));
+function startAuto() {
+  if (H.manual || !H.called.length || H.called.length >= 75 || allPrizesWon() || H.claims.some((c) => c.status === "open")) return;
+  H.auto = H.autoPref; autoTick();
+}
 function autoTick() { clearTimeout(autoTimer); if (H?.auto) autoTimer = setTimeout(() => { drawNext(); autoTick(); }, H.auto * 1000); }
 function newRound() {
   stopAuto(); H.round++; H.called = []; H.claims = [];
@@ -248,7 +254,7 @@ function homeView() {
 function hostView() {
   const n = H.called.length, players = Object.values(H.players), last = H.called.at(-1);
   const open = H.claims.find((c) => c.status === "open"), wins = H.claims.filter((c) => c.status === "win");
-  const allWon = H.patterns.every((k) => wins.some((c) => c.pats.includes(k))), cards = players.reduce((a, p) => a + p.cards.length, 0);
+  const allWon = allPrizesWon(), cards = players.reduce((a, p) => a + p.cards.length, 0);
   const share = `<div class="share"><div class="qr">${qr(H.code)}</div><div><p>Scan to join, or enter this code</p><strong class="code">${H.code}</strong>
     <button class="btn small white" data-act="share">Send the link</button></div></div>`;
   const who = `<div class="who"><h2>${players.length ? `${plural(players.length, "player")}, ${plural(cards, "card")}` : "Waiting for players"}</h2>
@@ -263,7 +269,7 @@ function hostView() {
         <p>${n} of 75 called</p></section>
       ${goals(H)}${allWon ? `<p class="won">${H.patterns.length > 1 ? "All prizes are won" : "This round is won"}. Start a new round when ready.</p>` : ""}`}
     ${n || H.manual ? boardHtml(H.called, H.manual ? "hit" : "") : ""}
-    ${n ? `${H.manual ? "" : `<div class="seg auto"><span>Auto call</span>${[[0, "Off"], [7, "7s"], [10, "10s"], [15, "15s"]].map(([v, l]) => `<button data-act="auto" data-v="${v}" aria-pressed="${H.auto === v}">${l}</button>`).join("")}</div>`}
+    ${n ? `${H.manual ? "" : `<div class="seg auto"><span>Auto call</span>${[[0, "Off"], [3, "3s"], [5, "5s"], [7, "7s"], [10, "10s"]].map(([v, l]) => `<button data-act="auto" data-v="${v}" aria-pressed="${H.auto === v}">${l}</button>`).join("")}</div>`}
       <div class="row"><button class="btn small white" data-act="invite">Players and code</button><button class="btn small white" data-act="asknew">New round</button></div>` : ""}
     <div class="dock">${allWon ? `<button class="btn blue" data-act="newround">New round</button>` : ""}${H.manual ? `<p class="docknote">Tap the number on the board when you draw it</p>${n ? `<button class="btn white" data-act="unhit">Erase last</button>` : ""}` : `<button class="btn red" data-act="next" ${n >= 75 || open ? "disabled" : ""}>${n ? "Next number" : "Call the first number"}</button>`}</div>
     ${open ? claimSheet(open) : ui.voices ? voiceSheet() : ui.invite ? sheet("invite", "Players", `${share}${who}<button class="btn blue" data-act="close">Close</button>`)
@@ -358,8 +364,8 @@ const actions = {
     if (!next.length) return toast("Keep at least one way to win.");
     H.patterns = next; saveHost(); publish(); },
   manual(d) { H.manual = !!d.v; saveHost(); },
-  auto(d) { H.auto = Number(d.v); autoTick(); },
-  next() { drawNext(); if (H.auto) autoTick(); },
+  auto(d) { stopAuto(); H.autoPref = Number(d.v); startAuto(); saveHost(); },
+  next() { const first = !H.called.length; drawNext(); if (first) startAuto(); else if (H.auto) autoTick(); },
   hit(d) { call(Number(d.n)); },
   unhit() { const n = H.called.pop(); saveHost(); publish(); if (n) toast(`${callName(n)} erased`); },
   win() { decide("win"); }, nowin() { decide("no"); }, newround() { newRound(); scrollTo(0, 0); },

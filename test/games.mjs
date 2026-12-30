@@ -32,6 +32,7 @@ async function phone(tag) {
   return p;
 }
 const act = (p, a, i = 0) => p.locator(`[data-act="${a}"]`).nth(i).click();
+const off = (p) => p.locator('[data-act="auto"][data-v="0"]').click(); // these games call by hand
 const lastBall = (p) => p.waitForSelector(".caller .ball.mid:not(.blank)");
 async function newGame(shots) {
   const host = await phone("host"); await host.goto(url); if (shots) await host.shot("1-home");
@@ -62,7 +63,7 @@ async function cardsAndRealBalls() {
 
 async function falseClaimEraseReload() {
   const { host, code } = await newGame(); const ben = await join(code, "Ben"); await act(ben, "ready");
-  await host.waitForSelector("text=1 player, 1 card"); await act(host, "next"); await lastBall(ben);
+  await host.waitForSelector("text=1 player, 1 card"); await act(host, "next"); await off(host); await lastBall(ben);
   await act(ben, "bingo"); await ben.waitForSelector("text=Not complete yet"); // nothing stamped, so not sent
   for (let i = 0; i < 5; i++) await ben.locator(".grid button").nth(i).click();
   await ben.shot("6-stamped"); await act(ben, "bingo");
@@ -88,7 +89,7 @@ async function winAndNewRound() {
   await act(ana, "ready"); await act(cy, "ready"); await host.waitForSelector("text=2 players, 3 cards");
   let won = false;
   for (let k = 0; k < 75 && !won; k++) {
-    await act(host, "next"); const n = (await host.locator(".ball.big").innerText()).replace(/\D/g, "");
+    await act(host, "next"); if (!k) await off(host); const n = (await host.locator(".ball.big").innerText()).replace(/\D/g, "");
     await ana.waitForFunction((x) => document.querySelector(".caller .mid")?.innerText.replace(/\D/g, "") === x, n);
     for (const c of (await ana.locator(`.grid button[aria-label$=" ${n}"]:not(.on)`).all()).reverse()) await c.click(); // last first: stamping one drops it from the match
     won = await ana.locator(".bingo.go").count() > 0;
@@ -113,6 +114,21 @@ async function wrongCode() {
   const p = await join("QQQQ", "Lost"); p.setDefaultTimeout(15000);
   await p.waitForSelector("text=Enter a different code"); assert.ok(await p.locator('[data-act="ready"]').isDisabled()); await p.shot("19-wrong-code");
   await p.click("text=Enter a different code"); await p.waitForSelector("#code");
+}
+
+async function autoCall() {
+  const { host, code } = await newGame(); const p = await join(code, "Leo"); await act(p, "ready"); await host.waitForSelector("text=1 player, 1 card");
+  const at = (n) => host.waitForSelector(`.stage p:text-is("${n} of 75 called")`), count = () => host.locator(".stage p").innerText();
+  await act(host, "next"); let t = Date.now(); assert.equal(await host.locator('[data-act="auto"][data-v="5"]').getAttribute("aria-pressed"), "true");
+  await at(2); let took = Date.now() - t; assert.ok(took > 4300 && took < 6000, "default is 5 seconds, took " + took); await host.shot("23-auto");
+  for (let i = 0; i < 5; i++) await p.locator(".grid button").nth(i).click();
+  await act(p, "bingo"); await host.waitForSelector("#claim"); const held = await count();
+  await host.waitForTimeout(5600); assert.equal(await count(), held, "waits while a card is checked");
+  await act(host, "nowin"); await at(Number(held.split(" ")[0]) + 1); // carries on by itself
+  const now = Number((await count()).split(" ")[0]); await host.locator('[data-act="auto"][data-v="3"]').click(); t = Date.now();
+  await at(now + 1); took = Date.now() - t; assert.ok(took > 2500 && took < 4000, "3 seconds took " + took);
+  assert.match((await host.evaluate(() => window.said)).at(-1), /^[BINGO], \d+$/);
+  await off(host); const n = await count(); await host.waitForTimeout(3500); assert.equal(await count(), n, "Off stops it");
 }
 
 async function twoPrizes() {
@@ -140,7 +156,7 @@ async function twoPrizes() {
 async function manyCardsStayPut() {
   const { host, code } = await newGame(); const p = await join(code, "Mia");
   for (let i = 0; i < 4; i++) await act(p, "addrandom"); await act(p, "ready"); await host.waitForSelector("text=1 player, 5 cards");
-  await act(host, "next"); await lastBall(p); assert.equal(await p.locator(".card").count(), 2);
+  await act(host, "next"); await off(host); await lastBall(p); assert.equal(await p.locator(".card").count(), 2);
   const spot = () => p.evaluate(() => [...document.querySelectorAll(".caller, .card, .dock")].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); }).join("|") + "|" + scrollX + "," + scrollY);
   const before = await spot(), cdp = await p.context().newCDPSession(p);
   for (const [dx, dy] of [[0, -250], [0, 250], [-200, 0], [200, 0]]) { // real finger swipes on the cards
@@ -152,7 +168,7 @@ async function manyCardsStayPut() {
   await act(p, "page", 2); assert.equal(await p.locator(".grid button.on").count(), 1); // stamps stay with their card
 }
 
-const t0 = Date.now(), games = [cardsAndRealBalls, falseClaimEraseReload, winAndNewRound, twoPrizes, wrongCode, manyCardsStayPut];
+const t0 = Date.now(), games = [cardsAndRealBalls, falseClaimEraseReload, winAndNewRound, twoPrizes, wrongCode, manyCardsStayPut, autoCall];
 const res = await Promise.allSettled(games.map((g) => g()));
 res.forEach((r, i) => console.log(r.status === "fulfilled" ? "PASS" : "FAIL", games[i].name, r.reason?.stack?.slice(0, 700) ?? ""));
 console.log("page errors:", errors.length ? errors : "none", `${Math.round((Date.now() - t0) / 1000)}s`);
