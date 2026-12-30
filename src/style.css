@@ -99,8 +99,7 @@ input { width: 100%; min-height: 54px; border: 2px solid #8a93bd; border-radius:
 .picker { text-align: center; display: grid; gap: 8px; } .tag { background: var(--c); border-radius: 50%; display: inline-grid; place-items: center; width: 30px; height: 30px; }
 .nums { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; } .nums button { min-height: 48px; border-radius: 10px; background: #fff; color: var(--ink); font-weight: 700; font-size: 21px; }
 .nums .mine { background: var(--yellow); } .nums .used { opacity: .3; } .nums .erase { font-size: 15px; background: var(--night2); color: #fff; }
-.bingo { font: 400 32px/1 "Bowlby One", sans-serif; min-height: 70px; } .bingo:disabled { font: 700 22px "Barlow Condensed"; } .bingo.go { animation: pulse .8s infinite alternate; }
-@keyframes pulse { to { background: #ff4a3d; box-shadow: 0 0 0 6px var(--yellow); } }
+.bingo { font: 400 32px/1 "Bowlby One", sans-serif; min-height: 70px; } .bingo:disabled { font: 700 22px "Barlow Condensed"; }
 
 .veil { position: fixed; inset: 0; z-index: 10; background: rgb(10 14 40 / .8); overflow-y: auto; display: grid; padding: 14px; }
 .sheet { position: relative; margin: auto; width: 100%; max-width: 460px; background: var(--night); border: 3px solid var(--yellow); border-radius: 22px; padding: 18px; display: grid; gap: 14px; text-align: center; overflow: hidden; grid-template-columns: minmax(0, 1fr); } .sheet .who { text-align: left; }

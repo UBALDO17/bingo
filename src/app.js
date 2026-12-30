@@ -177,7 +177,7 @@ function onState(s) {
   const before = S; S = s; lastHeard = Date.now();
   if (s.round !== P.round) {
     if (P.round && P.cards.length) { ui.undo = []; toast("New round. Your card is clean."); }
-    P.round = s.round; P.marks = P.cards.map(() => []); P.claim = null; ui.seen = null; savePlayer();
+    P.round = s.round; P.marks = P.cards.map(() => []); P.claim = null; ui.ask = null; savePlayer();
   }
   if (P.rev && s.roster?.[P.id] !== P.rev) hello();
   if (P.claim && s.claims.some((c) => c.cid === P.claim)) { P.claim = null; savePlayer(); }
@@ -322,7 +322,6 @@ function playView() {
   const called = S?.called ?? [], last = called.at(-1);
   const mine = S?.claims.filter((c) => c.pid === P.id) ?? [], left = S ? openPatterns(S, P.id) : ["line"], over = !left.length, iWon = mine.some((c) => c.status === "win");
   const checking = S?.claims.find((c) => c.status === "open"), waiting = P.claim || mine.some((c) => c.status === "open");
-  const complete = marked(), ready = complete && !complete.missing.length;
   // No scrolling while playing: more cards than fit are split into pages with their own buttons.
   const per = innerWidth >= 760 && innerHeight > 520 ? 4 : 2, pages = Math.ceil(P.cards.length / per), page = Math.min(ui.page ?? 0, pages - 1);
   const shown = P.cards.map((c, ci) => [c, ci]).slice(page * per, page * per + per);
@@ -337,8 +336,9 @@ function playView() {
       ${S && !called.length ? `<button class="btn small white" data-act="change">Change cards</button>` : ""}</div>
     ${pages > 1 ? `<div class="seg pages">${Array.from({ length: pages }, (_, i) => { const a = i * per + 1, z = Math.min(P.cards.length, a + per - 1); return `<button data-act="page" data-v="${i}" aria-pressed="${i === page}" aria-label="Show cards ${a} to ${z}">${i ? "" : "Cards "}${a === z ? a : `${a}–${z}`}</button>`; }).join("")}</div>` : ""}
     <div class="cards n${shown.length}">${shown.map(([c, ci]) => cardHtml(c, ci, { marks: P.marks[ci], act: "mark" })).join("")}</div>
-    <div class="dock"><button class="btn red bingo ${ready && !over && !waiting ? "go" : ""}" data-act="bingo" ${over || waiting ? "disabled" : ""}>${over ? (iWon ? "You won!" : "All prizes are won") : waiting ? "Telling the announcer…" : "BINGO!"}</button></div>
+    <div class="dock"><button class="btn red bingo" data-act="bingo" ${over || waiting ? "disabled" : ""}>${over ? (iWon ? "You won!" : "All prizes are won") : waiting ? "Telling the announcer…" : "BINGO!"}</button></div>
     ${ui.winner ? sheet("winner", "Winner", `${confetti}<p class="shout">BINGO!</p><h2 class="claimer">${ui.winner.pid === P.id ? "You won!" : `${esc(ui.winner.name)} won`}</h2>${S.patterns.length > 1 ? `<p class="verdict good">${listNames(ui.winner.pats)}</p>` : ""}<button class="btn blue" data-act="close">OK</button>`)
+      : ui.ask === "bingo" && !over && !waiting ? sheet("ask", "Call BINGO?", `<h2 class="claimer">Call BINGO?</h2><p>The game stops while the announcer checks your card.</p><button class="btn red" data-act="yesbingo">Yes, BINGO!</button><button class="btn white" data-act="close">No, keep playing</button>`)
       : ui.board ? sheet("board", "Called numbers", `<h2>${called.length ? `${called.length} called` : "Nothing called yet"}</h2>${boardHtml(called)}<button class="btn blue" data-act="close">Back to my cards</button>`) : ""}</main>`;
 }
 
@@ -403,8 +403,12 @@ const actions = {
   called() { ui.board = true; },
   bingo() {
     if (!S?.called.length) return toast("The game hasn't started yet.");
-    const b = marked(); if (!b) return;
-    if (b.missing.length) return toast(`Not complete yet. ${plural(b.missing.length, "more stamp")} needed for ${PATTERNS[b.pat].name.toLowerCase()}.`);
+    ui.ask = "bingo"; // always asked, so the question itself doesn't give away whether the card is complete
+  },
+  yesbingo() {
+    ui.ask = null;
+    const b = marked(); if (!b || !S.called.length || P.claim) return;
+    if (b.missing.length) return toast("Check your card again.");
     P.claim = uid(); savePlayer(); sendClaim();
   },
 };

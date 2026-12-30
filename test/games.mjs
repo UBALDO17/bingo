@@ -33,6 +33,11 @@ async function phone(tag) {
 }
 const act = (p, a, i = 0) => p.locator(`[data-act="${a}"]`).nth(i).click();
 const off = (p) => p.locator('[data-act="auto"][data-v="0"]').click(); // these games call by hand
+const callBingo = async (p) => { await act(p, "bingo"); await act(p, "yesbingo"); };
+const hasLine = (p) => p.evaluate(() => [...document.querySelectorAll(".card")].some((c) => {
+  const on = [...c.querySelectorAll(".grid > *")].map((e) => e.classList.contains("on")), five = [0, 1, 2, 3, 4];
+  return five.some((r) => five.every((k) => on[r * 5 + k]) || five.every((k) => on[k * 5 + r])) || five.every((k) => on[k * 6]) || five.every((k) => on[4 + k * 4]);
+}));
 const lastBall = (p) => p.waitForSelector(".caller .ball.mid:not(.blank)");
 async function newGame(shots) {
   const host = await phone("host"); await host.goto(url); if (shots) await host.shot("1-home");
@@ -64,9 +69,14 @@ async function cardsAndRealBalls() {
 async function falseClaimEraseReload() {
   const { host, code } = await newGame(); const ben = await join(code, "Ben"); await act(ben, "ready");
   await host.waitForSelector("text=1 player, 1 card"); await act(host, "next"); await off(host); await lastBall(ben);
-  await act(ben, "bingo"); await ben.waitForSelector("text=Not complete yet"); // nothing stamped, so not sent
+  await act(ben, "bingo"); await ben.shot("24-ask"); await act(ben, "close"); // "No" sends nothing
+  const plain = await ben.locator(".bingo").evaluate((e) => e.className + getComputedStyle(e).animationName);
+  await callBingo(ben); await ben.waitForSelector("text=Check your card again"); assert.equal(await ben.locator("text=more stamp").count(), 0);
+  assert.equal(await host.locator("#claim").count(), 0); // too early: the announcer hears nothing
   for (let i = 0; i < 5; i++) await ben.locator(".grid button").nth(i).click();
-  await ben.shot("6-stamped"); await act(ben, "bingo");
+  await ben.shot("6-stamped");
+  assert.equal(await ben.locator(".bingo").evaluate((e) => e.className + getComputedStyle(e).animationName), plain, "button must not give the win away");
+  await callBingo(ben);
   await host.waitForSelector(".verdict.bad"); await host.shot("7-false"); await act(host, "nowin");
   await ben.waitForSelector("text=Not yet. Still waiting");
   const cell = ben.locator(".grid button").first(), on = () => ben.locator(".grid button.on").count();
@@ -92,7 +102,7 @@ async function winAndNewRound() {
     await act(host, "next"); if (!k) await off(host); const n = (await host.locator(".ball.big").innerText()).replace(/\D/g, "");
     await ana.waitForFunction((x) => document.querySelector(".caller .mid")?.innerText.replace(/\D/g, "") === x, n);
     for (const c of (await ana.locator(`.grid button[aria-label$=" ${n}"]:not(.on)`).all()).reverse()) await c.click(); // last first: stamping one drops it from the match
-    won = await ana.locator(".bingo.go").count() > 0;
+    won = await hasLine(ana);
   }
   await host.shot("8-calling"); await ana.shot("9-ready"); for (const [w, h] of [[375, 667], [390, 844], [320, 568], [740, 360]]) {
     await ana.setViewportSize({ width: w, height: h }); await ana.shot(`20-play-${w}`);
@@ -101,7 +111,7 @@ async function winAndNewRound() {
   }
   await ana.setViewportSize({ width: 375, height: 667 }); await act(ana, "called"); await ana.shot("21-board");
   assert.ok(await ana.evaluate(() => { const v = document.querySelector(".veil"); return v.scrollHeight <= v.clientHeight; }), "called numbers fit without scrolling"); await act(ana, "close");
-  await act(ana, "bingo"); await host.waitForSelector(".verdict.good"); await host.shot("10-claim");
+  await callBingo(ana); await host.waitForSelector(".verdict.good"); await host.shot("10-claim");
   const said = await host.evaluate(() => window.said); assert.ok(said.includes("Bingo! Ana has bingo!"), said.join("|"));
   assert.match(said[0], /^[BINGO], \d+\.$/); console.log("announcer says:", said[0]);
   await ana.setViewportSize({ width: 1280, height: 900 }); await ana.shot("18-laptop"); await ana.setViewportSize({ width: 360, height: 700 });
@@ -122,7 +132,7 @@ async function autoCall() {
   await act(host, "next"); let t = Date.now(); assert.equal(await host.locator('[data-act="auto"][data-v="5"]').getAttribute("aria-pressed"), "true");
   await at(2); let took = Date.now() - t; assert.ok(took > 4300 && took < 6000, "default is 5 seconds, took " + took); await host.shot("23-auto");
   for (let i = 0; i < 5; i++) await p.locator(".grid button").nth(i).click();
-  await act(p, "bingo"); await host.waitForSelector("#claim"); const held = await count();
+  await callBingo(p); await host.waitForSelector("#claim"); const held = await count();
   await host.waitForTimeout(5600); assert.equal(await count(), held, "waits while a card is checked");
   await act(host, "nowin"); await at(Number(held.split(" ")[0]) + 1); // carries on by itself
   const now = Number((await count()).split(" ")[0]); await host.locator('[data-act="auto"][data-v="3"]').click(); t = Date.now();
@@ -145,7 +155,7 @@ async function twoPrizes() {
       await ana.locator(`.grid button[aria-label$=" ${n}"]`).click();
     }
   }
-  const claim = async (text) => { await act(ana, "bingo"); await host.waitForSelector(`.verdict.good:has-text("${text}")`); await act(host, "win"); await ana.waitForSelector(".claimer"); await act(ana, "close"); };
+  const claim = async (text) => { await callBingo(ana); await host.waitForSelector(`.verdict.good:has-text("${text}")`); await act(host, "win"); await ana.waitForSelector(".claimer"); await act(ana, "close"); };
   await callAndStamp(nums.slice(0, 5)); await claim("Any line");
   assert.equal(await host.locator('.dock [data-act="newround"]').count(), 0); // prizes left, so the round goes on
   await ana.shot("14-one-won"); await host.shot("15-one-won");
