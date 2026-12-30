@@ -1,7 +1,8 @@
 import morphdom from "morphdom";
 import qrcode from "qrcode-generator";
 import { joinRoom } from "./net.js";
-import { LETTERS, FREE, MAX_CARDS, PATTERNS, colOf, callName, columnNumbers, randInt, fillCard, isValidCard, bestWin, checkClaim } from "./game.js";
+import { niceVoices, voiceLabel } from "./voice.js";
+import { LETTERS, FREE, MAX_CARDS, PATTERNS, colOf, callName, columnNumbers, randInt, fillCard, isValidCard, bestWin, checkClaim, openPatterns } from "./game.js";
 
 const app = document.getElementById("app");
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -9,6 +10,7 @@ const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b
 const cleanName = (s) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, 20);
 const cleanCode = (s) => String(s ?? "").toUpperCase().replace(/[^A-Z]/g, "").slice(0, 4);
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+const listNames = (pats) => pats.map((k) => PATTERNS[k].name).join(" and ");
 const store = {
   get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode: game still runs */ } },
@@ -35,12 +37,21 @@ function tones(notes) {
     g.gain.exponentialRampToValueAtTime(0.0001, t + (i === notes.length - 1 ? 0.6 : 0.2)); o.start(t); o.stop(t + 0.7);
   });
 }
+const chime = () => tones([[880, 0], [1175, 0.12]]);
+/** Said twice, the second time digit by digit, so 13 and 30 can't be mixed up. */
+const spoken = (n) => { const l = LETTERS[colOf(n)]; return `${l}, ${n}. ${l}, ${String(n).split("").join(", ")}.`; };
 const fanfare = () => tones([[523, 0], [659, 0.13], [784, 0.26], [1047, 0.39]]);
+const voices = () => niceVoices(window.speechSynthesis?.getVoices() ?? []);
+const myVoice = () => { const all = voices(), saved = store.get("bingo:voice"); return all.find((v) => v.name === saved) ?? all[0]; };
+// Phones load their voices a moment after the page opens.
+window.speechSynthesis?.addEventListener?.("voiceschanged", () => { if (ui.voices) render(); });
 function say(text, urgent) {
   if (!H?.voice || !("speechSynthesis" in window)) return;
   if (urgent) speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
-  u.lang = "en-US"; u.rate = 0.9; speechSynthesis.speak(u);
+  const v = myVoice();
+  if (v) u.voice = v;
+  u.lang = v?.lang ?? "en-US"; u.rate = 0.82; u.pitch = 1; u.volume = 1; speechSynthesis.speak(u);
 }
 let lock;
 async function keepAwake() {
@@ -55,7 +66,7 @@ function toast(text, undo) {
 }
 function leave() {
   room?.close(); room = null; online = false; timers.forEach(clearInterval); timers = [];
-  clearTimeout(autoTimer); autoTimer = null; H = P = S = null; ui = {}; view = "home";
+  clearTimeout(autoTimer); autoTimer = null; H = P = S = null; ui = {}; view = "home"; scrollTo(0, 0);
   history.replaceState(null, "", location.pathname); render();
 }
 
@@ -65,7 +76,9 @@ const saveHost = () => store.set("bingo:host", H);
 let sendTimer = null, autoTimer = null;
 
 function startHost(saved) {
-  H = saved ?? { code: newCode(), round: 1, pattern: "line", called: [], players: {}, claims: [], voice: true, manual: false, auto: 0 };
+  H = saved ?? { code: newCode(), round: 1, patterns: ["line"], called: [], players: {}, claims: [], voice: true, manual: false, auto: 0 };
+  H.patterns ??= [H.pattern]; // games saved when only one could be chosen
+  H.claims.forEach((c) => { c.pats ??= [H.pattern]; c.at ??= 0; });
   H.auto = 0; view = "host"; ui = {}; saveHost();
   history.replaceState(null, "", `${location.pathname}#announcer`);
   room = joinRoom(H.code, {
@@ -80,9 +93,9 @@ function publish() {
   clearTimeout(sendTimer); sendTimer = null;
   if (!H) return;
   room.send("state", {
-    round: H.round, pattern: H.pattern, called: H.called,
+    round: H.round, patterns: H.patterns, called: H.called,
     roster: Object.fromEntries(Object.entries(H.players).map(([id, p]) => [id, p.rev])),
-    claims: H.claims.map(({ cid, pid, name, status, missing }) => ({ cid, pid, name, status, missing })),
+    claims: H.claims.map(({ cid, pid, name, status, missing, pats, at }) => ({ cid, pid, name, status, missing, pats, at })),
   });
 }
 const publishSoon = () => { sendTimer ??= setTimeout(publish, 200); };
@@ -103,24 +116,26 @@ function onClaim(m) {
   if (!H || m?.round !== H.round) return;
   publishSoon();
   const p = Object.hasOwn(H.players, m.pid) && H.players[m.pid];
-  if (!p || typeof m.cid !== "string" || H.claims.some((c) => c.cid === m.cid || (c.pid === m.pid && c.status !== "no"))) return;
-  const r = checkClaim(p.cards, H.pattern, H.called);
-  H.claims.push({ cid: m.cid.slice(0, 16), pid: m.pid, name: p.name, status: "open", ...r });
+  if (!p || typeof m.cid !== "string" || H.claims.some((c) => c.cid === m.cid || (c.pid === m.pid && c.status === "open"))) return;
+  const base = { cid: m.cid.slice(0, 16), pid: m.pid, name: p.name, at: H.called.length }, open = openPatterns(H, m.pid);
+  if (!open.length) { H.claims.push({ ...base, status: "no", pats: [], missing: [] }); return saveHost(); }
+  const r = checkClaim(p.cards, open, H.called);
+  H.claims.push({ ...base, status: "open", ...r });
   stopAuto(); saveHost(); fanfare();
   navigator.vibrate?.([200, 100, 200]);
-  say(r.ok ? `Bingo! ${p.name} has bingo!` : `${p.name} says bingo! But the card is not complete yet.`, true);
+  say(r.ok ? `Bingo! ${p.name} has bingo!${H.patterns.length > 1 ? ` ${listNames(r.pats)}.` : ""}` : `${p.name} says bingo! But the card is not complete yet.`, true);
   publish(); render();
 }
 function decide(status) {
   const c = H.claims.find((x) => x.status === "open");
   if (!c) return;
   c.status = status;
-  if (status === "win") { say(`${c.name} wins! Congratulations!`); fanfare(); }
+  if (status === "win") { say(`${c.name} wins${H.patterns.length > 1 ? ` ${listNames(c.pats)}` : ""}! Congratulations!`); fanfare(); }
   saveHost(); publish(); render();
 }
 function call(n) {
   if (!n || H.called.includes(n) || H.claims.some((c) => c.status === "open")) return;
-  H.called.push(n); saveHost(); publish(); say(`${LETTERS[colOf(n)]}. ${n}.`, true); render();
+  H.called.push(n); saveHost(); publish(); if (H.voice) chime(); say(spoken(n), true); render();
 }
 function drawNext() {
   const left = Array.from({ length: 75 }, (_, i) => i + 1).filter((n) => !H.called.includes(n));
@@ -153,7 +168,7 @@ function startPlayer(code, name) {
 const hello = () => room?.send("hello", { id: P.id, name: P.name, rev: P.rev, cards: P.rev ? P.cards : [] });
 const sendClaim = () => room?.send("claim", { cid: P.claim, pid: P.id, round: P.round });
 function onState(s) {
-  if (!P || !s || !Array.isArray(s.called) || !Object.hasOwn(PATTERNS, s.pattern) || !Array.isArray(s.claims)) return;
+  if (!P || !s || !Array.isArray(s.called) || !Array.isArray(s.claims) || !Array.isArray(s.patterns) || !s.patterns.length || !s.patterns.every((k) => Object.hasOwn(PATTERNS, k))) return;
   const before = S; S = s; lastHeard = Date.now();
   if (s.round !== P.round) {
     if (P.round && P.cards.length) { ui.undo = []; toast("New round. Your card is clean."); }
@@ -173,15 +188,16 @@ function onState(s) {
 }
 function commitCards() {
   P.cards = ui.draft; P.marks = P.cards.map(() => []); P.rev = Math.max(P.rev + 1, 1); P.claim = null;
-  ui.draft = null; ui.undo = []; savePlayer(); hello(); scrollTo(0, 0); render();
+  ui.draft = null; ui.undo = []; savePlayer(); hello(); scrollTo(0, 0); toast("Tap a number to stamp it. Tap again to erase.");
 }
 function snapshot() { ui.undo.push(JSON.stringify(P.marks)); if (ui.undo.length > 60) ui.undo.shift(); }
 function undoMark() { const m = ui.undo.pop(); if (m) { P.marks = JSON.parse(m); savePlayer(); ui.toast = null; render(); } }
-const marked = () => bestWin(P.cards, S?.pattern ?? "line", (ci, i) => P.marks[ci]?.includes(i));
+const marked = () => (S ? bestWin(P.cards, openPatterns(S, P.id), (ci, i) => P.marks[ci]?.includes(i)) : null);
 
 /* ---------- pieces ---------- */
 const ball = (n, cls = "", id = "") => `<span class="ball c${colOf(n)} ${cls}"${id ? ` id="${id}"` : ""}><span><b>${LETTERS[colOf(n)]}</b>${n}</span></span>`;
 const patternPic = (k) => `<span class="pic" aria-hidden="true">${Array.from({ length: 25 }, (_, i) => `<i class="${PATTERNS[k].show?.includes(i) || (!PATTERNS[k].show && PATTERNS[k].sets[0].includes(i)) ? "on" : ""}"></i>`).join("")}</span>`;
+const goals = (g) => `<div class="goals">${g.patterns.map((k) => { const won = g.claims.filter((c) => c.status === "win" && c.pats.includes(k)); return `<span class="${won.length ? "taken" : ""}">${patternPic(k)}<span>${PATTERNS[k].name}${won.length ? `<small>${won.map((c) => esc(c.name)).join(", ")} won</small>` : ""}</span></span>`; }).join("")}</div>`;
 const head = () => `<div class="letters" aria-hidden="true">${LETTERS.map((l) => `<b>${l}</b>`).join("")}</div>`;
 function cardHtml(card, ci, { marks = [], act = "", win = [], picked = -1 } = {}) {
   return `<div class="card k${ci % 5}">${head()}<div class="grid">${card.map((n, i) => {
@@ -232,34 +248,41 @@ function homeView() {
 function hostView() {
   const n = H.called.length, players = Object.values(H.players), last = H.called.at(-1);
   const open = H.claims.find((c) => c.status === "open"), wins = H.claims.filter((c) => c.status === "win");
-  const cards = players.reduce((a, p) => a + p.cards.length, 0);
+  const allWon = H.patterns.every((k) => wins.some((c) => c.pats.includes(k))), cards = players.reduce((a, p) => a + p.cards.length, 0);
   const share = `<div class="share"><div class="qr">${qr(H.code)}</div><div><p>Scan to join, or enter this code</p><strong class="code">${H.code}</strong>
     <button class="btn small white" data-act="share">Send the link</button></div></div>`;
   const who = `<div class="who"><h2>${players.length ? `${plural(players.length, "player")}, ${plural(cards, "card")}` : "Waiting for players"}</h2>
     ${players.length ? `<ul>${players.map((p) => `<li>${esc(p.name)} <small>${p.cards.length}</small></li>`).join("")}</ul>` : `<p>Names show up here as soon as people pick their cards.</p>`}</div>`;
-  const settings = `<h2>How to win</h2><div class="patterns">${Object.entries(PATTERNS).map(([k, p]) => `<button data-act="pattern" data-k="${k}" aria-pressed="${H.pattern === k}">${patternPic(k)}<span>${p.name}</span></button>`).join("")}</div>
+  const settings = `<div><h2>How to win</h2><p class="sub">Choose one or more. Each one is a separate prize.</p></div><div class="patterns">${Object.entries(PATTERNS).map(([k, p]) => `<button data-act="pattern" data-k="${k}" aria-pressed="${H.patterns.includes(k)}">${patternPic(k)}<span>${p.name}</span></button>`).join("")}</div>
     <h2>Numbers</h2><div class="seg"><button data-act="manual" data-v="" aria-pressed="${!H.manual}">Phone picks</button><button data-act="manual" data-v="1" aria-pressed="${H.manual}">I draw real balls</button></div>`;
-  return `<main class="hostpage"><header class="bar"><button class="link" data-act="askleave">Exit</button><span>Round ${H.round}</span><button class="link" data-act="voice" aria-pressed="${H.voice}">Voice ${H.voice ? "on" : "off"}</button></header>
+  return `<main class="hostpage"><header class="bar"><button class="link" data-act="askleave">Exit</button><span>Round ${H.round}</span><button class="link" data-act="voice" aria-haspopup="dialog">Voice ${H.voice ? "on" : "off"}</button></header>
     ${online ? "" : `<p class="offline" role="status">Connecting…</p>`}
     ${n === 0 ? `${share}${who}<section class="setup">${settings}</section>` : `
       <section class="stage" aria-live="polite">${ball(last, "big", `b${H.round}-${n}`)}
         <div class="tray">${H.called.slice(-6, -1).reverse().map((x) => ball(x)).join("")}</div>
-        <p>${n} of 75 called <span class="goal">${patternPic(H.pattern)}${PATTERNS[H.pattern].name}</span></p></section>
-      ${wins.length ? `<p class="won">${wins.map((w) => esc(w.name)).join(", ")} won this round</p>` : ""}`}
+        <p>${n} of 75 called</p></section>
+      ${goals(H)}${allWon ? `<p class="won">${H.patterns.length > 1 ? "All prizes are won" : "This round is won"}. Start a new round when ready.</p>` : ""}`}
     ${n || H.manual ? boardHtml(H.called, H.manual ? "hit" : "") : ""}
-    ${n ? `${H.manual ? "" : `<div class="seg auto"><span>Auto call</span>${[[0, "Off"], [5, "5s"], [8, "8s"], [12, "12s"]].map(([v, l]) => `<button data-act="auto" data-v="${v}" aria-pressed="${H.auto === v}">${l}</button>`).join("")}</div>`}
+    ${n ? `${H.manual ? "" : `<div class="seg auto"><span>Auto call</span>${[[0, "Off"], [7, "7s"], [10, "10s"], [15, "15s"]].map(([v, l]) => `<button data-act="auto" data-v="${v}" aria-pressed="${H.auto === v}">${l}</button>`).join("")}</div>`}
       <div class="row"><button class="btn small white" data-act="invite">Players and code</button><button class="btn small white" data-act="asknew">New round</button></div>` : ""}
-    <div class="dock">${wins.length ? `<button class="btn blue" data-act="newround">New round</button>` : ""}${H.manual ? `<p class="docknote">Tap the number on the board when you draw it</p>${n ? `<button class="btn white" data-act="unhit">Erase last</button>` : ""}` : `<button class="btn red" data-act="next" ${n >= 75 || open ? "disabled" : ""}>${n ? "Next number" : "Call the first number"}</button>`}</div>
-    ${open ? claimSheet(open) : ui.invite ? sheet("invite", "Players", `${share}${who}<button class="btn blue" data-act="close">Close</button>`)
+    <div class="dock">${allWon ? `<button class="btn blue" data-act="newround">New round</button>` : ""}${H.manual ? `<p class="docknote">Tap the number on the board when you draw it</p>${n ? `<button class="btn white" data-act="unhit">Erase last</button>` : ""}` : `<button class="btn red" data-act="next" ${n >= 75 || open ? "disabled" : ""}>${n ? "Next number" : "Call the first number"}</button>`}</div>
+    ${open ? claimSheet(open) : ui.voices ? voiceSheet() : ui.invite ? sheet("invite", "Players", `${share}${who}<button class="btn blue" data-act="close">Close</button>`)
       : ui.ask ? sheet("ask", "Please confirm", ui.ask === "new" ? `<h2>Start a new round?</h2><p>All called numbers are cleared. Players keep their cards.</p><button class="btn red" data-act="newround">Start new round</button><button class="btn white" data-act="close">Keep playing</button>`
         : `<h2>Leave the announcer screen?</h2><p>The game waits. You can continue it from the first page.</p><button class="btn red" data-act="leave">Leave</button><button class="btn white" data-act="close">Stay</button>`) : ""}
   </main>`;
+}
+function voiceSheet() {
+  const all = voices(), mine = myVoice();
+  return sheet("voices", "Announcer voice", `<h2>Announcer voice</h2>
+    <div class="seg"><button data-act="voiceon" data-v="1" aria-pressed="${H.voice}">On</button><button data-act="voiceon" data-v="" aria-pressed="${!H.voice}">Off</button></div>
+    ${!H.voice ? "" : all.length ? `<p>Tap one to hear it.</p><div class="voices">${all.map((v) => `<button data-act="pickvoice" data-n="${esc(v.name)}" aria-pressed="${v === mine}">${esc(voiceLabel(v))}</button>`).join("")}</div>` : `<p>This phone doesn't offer a choice of voices here. For more, open the page in Chrome or Safari.</p>`}
+    <button class="btn blue" data-act="close">Done</button>`);
 }
 function claimSheet(c) {
   const p = H.players[c.pid], card = p.cards[c.ci];
   const marks = card.map((n, i) => (H.called.includes(n) ? i : -1)).filter((i) => i >= 0);
   return sheet("claim", "Bingo claim", `${c.ok ? confetti : ""}<p class="shout">BINGO!</p><h2 class="claimer">${esc(c.name)}</h2>
-    <p class="verdict ${c.ok ? "good" : "bad"}" role="status">${c.ok ? "Checked. This card wins." : `Not yet. Missing ${c.missing.slice(0, 6).map(callName).join(", ")}${c.missing.length > 6 ? ` and ${c.missing.length - 6} more` : ""}.`}</p>
+    <p class="verdict ${c.ok ? "good" : "bad"}" role="status">${c.ok ? `Checked. This card wins${H.patterns.length > 1 ? `: ${listNames(c.pats)}` : ""}.` : `Not yet. Missing ${c.missing.slice(0, 6).map(callName).join(", ")}${c.missing.length > 6 ? ` and ${c.missing.length - 6} more` : ""}.`}</p>
     ${p.late ? `<p class="note">This player's cards were added after ${plural(p.late, "number")} had been called.</p>` : ""}
     <div class="mini">${cardHtml(card, c.ci, { marks, win: c.ok ? c.set : [] })}</div>
     ${c.ok ? `<button class="btn red" data-act="win">Announce the winner</button><button class="btn white" data-act="nowin">Don't accept, keep playing</button>` : `<button class="btn blue" data-act="nowin">Keep playing</button>`}`);
@@ -270,12 +293,13 @@ function draftView() {
   if (ui.edit) return editView();
   return `<main class="player"><header class="bar"><button class="link" data-act="${P.rev ? "canceldraft" : "leave"}">${P.rev ? "Cancel" : "Exit"}</button><span>Game ${P.code}</span><span class="spacer"></span></header>
     ${netNote()}<h2 class="title">Your cards, ${esc(P.name)}</h2>
-    <p class="lead">${late ? "The game has already started, so only random cards can be added." : "Play as many as you can watch. Shuffle one or pick your own numbers."}</p>
+    <p class="lead">${late ? "The game has already started, so only random cards can be added." : "Shuffle a card, or pick your own numbers."}</p>
+    <div class="stepper"><h2 id="howmany">How many cards?</h2><div role="group" aria-labelledby="howmany"><button data-act="fewer" aria-label="One card less" ${d.length < 2 ? "disabled" : ""}>−</button><strong aria-live="polite">${d.length}</strong><button data-act="addrandom" aria-label="Add a random card" ${d.length >= MAX_CARDS ? "disabled" : ""}>+</button></div>
+      ${late || d.length >= MAX_CARDS ? "" : `<button class="btn small white" data-act="addown">Add a card with my own numbers</button>`}</div>
     <div class="cards">${d.map((c, ci) => `<div class="slot">${cardHtml(c, ci)}<div class="row">
       <button class="btn small white" data-act="reshuffle" data-ci="${ci}">Shuffle</button>${late ? "" : `<button class="btn small white" data-act="edit" data-ci="${ci}">Edit</button>`}
       ${d.length > 1 ? `<button class="btn small white" data-act="removecard" data-ci="${ci}" aria-label="Remove card ${ci + 1}">Remove</button>` : ""}</div></div>`).join("")}</div>
-    ${d.length < MAX_CARDS ? `<div class="row add"><button class="btn blue" data-act="addrandom">Add random card</button>${late ? "" : `<button class="btn blue" data-act="addown">Make my own</button>`}</div>` : `<p class="lead">${MAX_CARDS} cards is the most you can play.</p>`}
-    <div class="dock"><button class="btn red" data-act="ready">Play with ${plural(d.length, "card")}</button></div></main>`;
+    <div class="dock"><button class="btn red" data-act="ready" ${S ? "" : "disabled"}>${S ? `Play with ${plural(d.length, "card")}` : "Looking for the game…"}</button></div></main>`;
 }
 function editView() {
   const { card, i, ci } = ui.edit, c = i % 5, left = card.filter((n, x) => x !== FREE && !n).length;
@@ -285,28 +309,26 @@ function editView() {
     <div class="dock two">${left ? `<button class="btn white" data-act="fillrest">Fill the rest</button>` : ""}<button class="btn red" data-act="savecard" ${left ? "disabled" : ""}>Save card</button></div></main>`;
 }
 function netNote() {
-  if (!S) return Date.now() - ui.since > 9000 ? `<p class="offline" role="status">Can't find game ${P.code} yet. Check the code, and ask the announcer to keep their page open.</p>` : `<p class="offline" role="status">Connecting…</p>`;
+  if (!S) return Date.now() - ui.since > 9000 ? `<p class="offline" role="status">Can't find game ${P.code} yet. Check the code, and ask the announcer to keep their page open. <button class="link" data-act="leave">Enter a different code</button></p>` : `<p class="offline" role="status">Connecting…</p>`;
   return !online || Date.now() - lastHeard > 20000 ? `<p class="offline" role="status">Reconnecting to the announcer…</p>` : "";
 }
 function playView() {
-  const called = S?.called ?? [], last = called.at(-1), pat = S?.pattern ?? "line";
-  const mine = S?.claims.filter((c) => c.pid === P.id) ?? [], won = mine.some((c) => c.status === "win");
+  const called = S?.called ?? [], last = called.at(-1);
+  const mine = S?.claims.filter((c) => c.pid === P.id) ?? [], left = S ? openPatterns(S, P.id) : ["line"], over = !left.length, iWon = mine.some((c) => c.status === "win");
   const checking = S?.claims.find((c) => c.status === "open"), waiting = P.claim || mine.some((c) => c.status === "open");
   const complete = marked(), ready = complete && !complete.missing.length;
   const anyMarks = P.marks.some((m) => m.length);
-  return `<main class="player"><header class="caller">
+  return `<main class="player play"><header class="caller">
       ${last ? ball(last, "mid", `p${S.round}-${called.length}`) : `<span class="ball blank mid"></span>`}
-      <div>${last ? `<div class="tray">${called.slice(-5, -1).reverse().map((n) => ball(n, "tiny")).join("")}</div>` : `<p class="soon">${S ? "Waiting for the first number" : "Getting ready"}</p>`}
-      <button class="link" data-act="called">All called numbers</button></div>
-      <span class="goal">${patternPic(pat)}<span>${PATTERNS[pat].name}</span></span></header>
+      <div class="said">${last ? `<div class="tray">${called.slice(-5, -1).reverse().map((n) => ball(n, "tiny")).join("")}</div>` : `<p class="soon">${S ? "Waiting for the first number" : "Getting ready"}</p>`}
+        <button class="chip" data-act="called">See all</button></div>
+      ${S ? goals(S) : ""}</header>
     ${netNote()}${checking && checking.pid !== P.id ? `<p class="won">${esc(checking.name)} called BINGO! Checking the card…</p>` : ""}
     <div class="row tools"><button class="btn small white" data-act="undo" ${ui.undo.length ? "" : "disabled"}>Undo</button><button class="btn small white" data-act="clearmarks" ${anyMarks ? "" : "disabled"}>Erase all</button>
-      ${P.cards.length > 1 ? `<button class="btn small white" data-act="size">${P.small ? "Bigger" : "Smaller"}</button>` : ""}
       ${S && !called.length ? `<button class="btn small white" data-act="change">Change cards</button>` : ""}</div>
-    <div class="cards ${P.small && P.cards.length > 1 ? "small" : ""}">${P.cards.map((c, ci) => cardHtml(c, ci, { marks: P.marks[ci], act: "mark" })).join("")}</div>
-    <p class="lead">Tap a number to stamp it. Tap again to erase.</p>
-    <div class="dock"><button class="btn red bingo ${ready && !won && !waiting ? "go" : ""}" data-act="bingo" ${won || waiting ? "disabled" : ""}>${won ? "You won!" : waiting ? "Telling the announcer…" : "BINGO!"}</button></div>
-    ${ui.winner ? sheet("winner", "Winner", `${confetti}<p class="shout">BINGO!</p><h2 class="claimer">${ui.winner.pid === P.id ? "You won!" : `${esc(ui.winner.name)} won`}</h2><button class="btn blue" data-act="close">OK</button>`)
+    <div class="cards n${Math.min(P.cards.length, 3)}">${P.cards.map((c, ci) => cardHtml(c, ci, { marks: P.marks[ci], act: "mark" })).join("")}</div>
+    <div class="dock"><button class="btn red bingo ${ready && !over && !waiting ? "go" : ""}" data-act="bingo" ${over || waiting ? "disabled" : ""}>${over ? (iWon ? "You won!" : "All prizes are won") : waiting ? "Telling the announcer…" : "BINGO!"}</button></div>
+    ${ui.winner ? sheet("winner", "Winner", `${confetti}<p class="shout">BINGO!</p><h2 class="claimer">${ui.winner.pid === P.id ? "You won!" : `${esc(ui.winner.name)} won`}</h2>${S.patterns.length > 1 ? `<p class="verdict good">${listNames(ui.winner.pats)}</p>` : ""}<button class="btn blue" data-act="close">OK</button>`)
       : ui.board ? sheet("board", "Called numbers", `<h2>${called.length ? `${called.length} called` : "Nothing called yet"}</h2>${boardHtml(called)}<button class="btn blue" data-act="close">Back to my cards</button>`) : ""}</main>`;
 }
 
@@ -323,9 +345,14 @@ const actions = {
   host() { startHost(); }, resume() { startHost(store.get("bingo:host")); }, leave,
   unlink() { ui = {}; history.replaceState(null, "", location.pathname); },
   askleave() { ui.ask = "leave"; }, asknew() { ui.ask = "new"; }, invite() { ui.invite = true; },
-  close() { ui.ask = ui.invite = ui.board = ui.winner = null; },
-  voice() { H.voice = !H.voice; if (!H.voice) window.speechSynthesis?.cancel(); else say("Voice on"); saveHost(); },
-  pattern(d) { if (!H.called.length) { H.pattern = d.k; saveHost(); publish(); } },
+  close() { ui.ask = ui.voices = ui.invite = ui.board = ui.winner = null; },
+  voice() { ui.voices = true; },
+  voiceon(d) { H.voice = !!d.v; saveHost(); if (H.voice) say("Hi! Let's play bingo!", true); else window.speechSynthesis?.cancel(); },
+  pickvoice(d) { store.set("bingo:voice", d.n); say(`Let's play bingo! ${spoken(13)}`, true); },
+  pattern(d) { if (H.called.length) return;
+    const next = Object.keys(PATTERNS).filter((k) => (k === d.k) !== H.patterns.includes(k)); // keeps easy to hard order
+    if (!next.length) return toast("Keep at least one way to win.");
+    H.patterns = next; saveHost(); publish(); },
   manual(d) { H.manual = !!d.v; saveHost(); },
   auto(d) { H.auto = Number(d.v); autoTick(); },
   next() { drawNext(); if (H.auto) autoTick(); },
@@ -339,7 +366,7 @@ const actions = {
       else { await navigator.clipboard.writeText(url); toast("Link copied"); }
     } catch (e) { if (e.name !== "AbortError") toast(url); }
   },
-  addrandom() { ui.draft.push(fillCard()); },
+  addrandom() { if (ui.draft.length < MAX_CARDS) ui.draft.push(fillCard()); }, fewer() { if (ui.draft.length > 1) ui.draft.pop(); },
   addown() { ui.edit = { card: Array(25).fill(0), ci: ui.draft.length, i: 0 }; scrollTo(0, 0); },
   edit(d) { ui.edit = { card: [...ui.draft[d.ci]], ci: Number(d.ci), i: 0 }; scrollTo(0, 0); },
   reshuffle(d) { ui.draft[d.ci] = fillCard(); }, removecard(d) { ui.draft.splice(d.ci, 1); },
@@ -362,11 +389,11 @@ const actions = {
     savePlayer();
   },
   undo() { undoMark(); }, clearmarks() { snapshot(); P.marks = P.cards.map(() => []); savePlayer(); toast("Marks erased", true); },
-  size() { P.small = !P.small; savePlayer(); }, called() { ui.board = true; },
+  called() { ui.board = true; },
   bingo() {
     if (!S?.called.length) return toast("The game hasn't started yet.");
-    const b = marked();
-    if (b.missing.length) return toast(`Not complete yet. ${plural(b.missing.length, "more stamp")} needed for ${PATTERNS[S.pattern].name.toLowerCase()}.`);
+    const b = marked(); if (!b) return;
+    if (b.missing.length) return toast(`Not complete yet. ${plural(b.missing.length, "more stamp")} needed for ${PATTERNS[b.pat].name.toLowerCase()}.`);
     P.claim = uid(); savePlayer(); sendClaim();
   },
 };

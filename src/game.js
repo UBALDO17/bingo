@@ -42,17 +42,27 @@ export const PATTERNS = {
   box: { name: "Box", hint: "The whole outside edge", sets: [all.filter((i) => i < 5 || i > 19 || i % 5 === 0 || i % 5 === 4)] },
   full: { name: "Full card", hint: "Every number (blackout)", sets: [all] },
 };
-/** Closest way to win across a player's cards. `has(cardIndex, cell)` says whether a cell counts. */
-export function bestWin(cards, pattern, has) {
+/** Closest way to win any of `patterns` across a player's cards. `has(cardIndex, cell)` says whether a cell counts. */
+export function bestWin(cards, patterns, has) {
   let best = null;
-  cards.forEach((card, ci) => PATTERNS[pattern].sets.forEach((set) => {
-    const missing = set.filter((i) => i !== FREE && !has(ci, i));
-    if (!best || missing.length < best.missing.length) best = { ci, set, missing };
-  }));
+  cards.forEach((card, ci) => {
+    const done = [], cells = new Set();
+    let near = null;
+    for (const pat of patterns) for (const set of PATTERNS[pat].sets) {
+      const missing = set.filter((i) => i !== FREE && !has(ci, i));
+      if (!missing.length) { if (!done.includes(pat)) done.push(pat); set.forEach((i) => cells.add(i)); }
+      if (!near || missing.length < near.missing.length) near = { ci, pat, missing };
+    }
+    if (near && (!best || near.missing.length < best.missing.length || done.length > best.pats.length)) best = { ...near, pats: done, set: [...cells] };
+  });
   return best;
 }
-export function checkClaim(cards, pattern, called) {
+export function checkClaim(cards, patterns, called) {
   const c = new Set(called);
-  const b = bestWin(cards, pattern, (ci, i) => c.has(cards[ci][i]));
-  return b && { ci: b.ci, set: b.set, missing: b.missing.map((i) => cards[b.ci][i]), ok: !b.missing.length };
+  const b = bestWin(cards, patterns, (ci, i) => c.has(cards[ci][i]));
+  return b && { ci: b.ci, set: b.set, pats: b.pats, missing: b.missing.map((i) => cards[b.ci][i]), ok: !b.missing.length };
+}
+/** Each pattern is one prize. It closes at the next number after it is won, so two people can tie on the same number. */
+export function openPatterns({ patterns, claims, called }, pid) {
+  return patterns.filter((p) => !claims.some((c) => c.status === "win" && c.pats.includes(p) && (c.pid === pid || called.length > c.at)));
 }

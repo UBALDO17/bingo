@@ -61,22 +61,27 @@ input { width: 100%; min-height: 54px; border: 2px solid #8a93bd; border-radius:
 .setup { display: grid; gap: 10px; }
 .patterns { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
 .patterns button { background: var(--night2); border-radius: 12px; padding: 10px 2px 8px; display: grid; gap: 6px; justify-items: center; font-size: 16px; line-height: 1.1; align-content: start; }
-.patterns [aria-pressed=true], .seg [aria-pressed=true] { background: var(--yellow); color: var(--ink); }
+.voices { display: grid; gap: 8px; } .voices button { min-height: 50px; border-radius: 12px; background: var(--night2); padding: 6px 12px; }
+.voices [aria-pressed=true], .patterns [aria-pressed=true], .seg [aria-pressed=true] { background: var(--yellow); color: var(--ink); }
 .pic { display: grid; grid-template-columns: repeat(5, 7px); gap: 1px; background: #8a93bd; border: 1px solid #8a93bd; width: max-content; } .pic i { height: 7px; background: #fff; } .pic i.on { background: rgb(var(--stamp)); }
 .seg { display: flex; gap: 6px; align-items: center; } .seg button { flex: 1; min-height: 48px; border-radius: 12px; background: var(--night2); }
 .stage { display: grid; justify-items: center; gap: 14px; overflow: hidden; padding: 4px 0; } .stage p { display: flex; gap: 14px; align-items: center; }
 .tray { display: flex; gap: 6px; min-height: 36px; } .stage .tray { background: rgb(0 0 0 / .28); border-radius: 40px; padding: 6px; min-height: 60px; min-width: 60px; }
-.goal { display: inline-flex; gap: 8px; align-items: center; }
-.board { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 2px; background: #fff; color: #636c99; padding: 5px; border-radius: 12px; }
-.board > * { min-height: 34px; display: grid; place-items: center; font-size: clamp(14px, 4vw, 19px); font-weight: 700; border-radius: 5px; }
-.board .bl, .board .hit { background: var(--c); color: #fff; } .board .bl { border-radius: 50%; min-height: 0; aspect-ratio: 1; align-self: center; } .board .last { outline: 3px solid var(--yellow); }
+.goals { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 16px; } .goals > span { display: inline-flex; gap: 8px; align-items: center; line-height: 1.1; }
+.goals small { display: block; font-size: 15px; color: var(--yellow); overflow-wrap: anywhere; } .goals .taken .pic { opacity: .4; }
+.caller .goals { grid-column: 1 / -1; justify-content: flex-start; font-size: 17px; } .caller .pic { grid-template-columns: repeat(5, 4px); } .caller .pic i { height: 4px; }
+.sub { color: var(--soft); }
+/* Laid out like the real thing: B I N G O across the top, numbers going down. */
+.board { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-rows: repeat(16, auto); grid-auto-flow: column; gap: 3px; background: #fff; color: #4a5384; padding: 8px; border-radius: 14px; }
+.board > * { min-height: 30px; display: flex; align-items: center; justify-content: center; font-size: 19px; line-height: 1; font-weight: 700; border-radius: 6px; background: #eef0fa; }
+.board .bl, .board .hit { background: var(--c); color: #fff; } .board .bl { font: 400 20px/1 "Bowlby One", sans-serif; min-height: 36px; } .board .last { outline: 3px solid var(--yellow); }
 /* Real balls: the announcer taps the board, so the numbers need finger size. */
-.board:has(button) { grid-template-columns: repeat(5, 1fr); grid-template-rows: repeat(16, auto); grid-auto-flow: column; gap: 4px; }
-.board:has(button) > * { min-height: 44px; font-size: 22px; } .board:has(button) button { background: #eef0fa; color: var(--ink); } .board:has(button) .hit { background: var(--c); color: #fff; } .board:has(button) .bl { aspect-ratio: auto; border-radius: 5px; }
+.board:has(button) > * { min-height: 44px; font-size: 22px; }
+.sheet .board > * { min-height: clamp(20px, calc((100dvh - 270px) / 16), 34px); font-size: clamp(16px, 2.7dvh, 20px); }
 
-.caller { position: sticky; top: 0; z-index: 4; margin: -12px -14px 0; padding: 10px 14px; background: var(--night); display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; overflow: hidden; box-shadow: 0 4px 10px rgb(0 0 0 / .3); }
-.caller .goal { flex-direction: column; font-size: 16px; line-height: 1.1; text-align: center; max-width: 64px; } .caller .tray { gap: 4px; } .soon { line-height: 1.15; }
-.cards { display: grid; gap: 18px; } .cards.small { grid-template-columns: 1fr 1fr; gap: 10px; }
+.caller { position: sticky; top: 0; z-index: 4; margin: -12px -14px 0; padding: 10px 14px; background: var(--night); display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; align-items: center; overflow: hidden; box-shadow: 0 4px 10px rgb(0 0 0 / .3); }
+.caller .tray { gap: 4px; } .soon { line-height: 1.15; }
+.cards { display: grid; gap: 18px; }
 .slot { display: grid; gap: 10px; }
 .card { --k: var(--c0); background: var(--k); border-radius: 12px; padding: 8px; container-type: inline-size; box-shadow: 0 6px 14px rgb(0 0 0 / .3); }
 .k1 { --k: #14813f; } .k2 { --k: #d95f00; } .k3 { --k: #6b3fb5; } .k4 { --k: #b8246a; }
@@ -131,3 +136,28 @@ input { width: 100%; min-height: 54px; border: 2px solid #8a93bd; border-radius:
 .toast { position: fixed; z-index: 20; left: 14px; right: 14px; bottom: calc(100px + env(safe-area-inset-bottom)); max-width: 460px; margin: auto; background: #fff; color: var(--ink); border-radius: 14px; padding: 12px 16px; display: flex; gap: 14px; justify-content: space-between; align-items: center; box-shadow: 0 6px 20px rgb(0 0 0 / .45); }
 .toast button { min-height: 40px; padding: 0 8px; color: #1557ab; text-decoration: underline; }
 @media (prefers-reduced-motion: reduce) { *, ::before { animation: none !important; } .confetti { display: none; } }
+.stepper { background: var(--night2); border-radius: 18px; padding: 12px 14px; display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; } .stepper > .btn { grid-column: 1 / -1; }
+.stepper div { display: flex; align-items: center; gap: 4px; } .stepper strong { min-width: 44px; text-align: center; font-size: 32px; } .stepper div button { width: 54px; height: 54px; border-radius: 50%; background: var(--yellow); color: var(--ink); font-size: 34px; line-height: 1; }
+@media (min-width: 760px) { main.player:has(.card + .card, .slot + .slot) { max-width: 900px; } .cards:has(.card + .card), .cards:has(.slot + .slot) { grid-template-columns: 1fr 1fr; } }
+
+/* Play screen: everything fits the phone. Cards share the space between the caller and the BINGO button. */
+.play { height: 100dvh; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.play .caller { position: static; margin: 0; padding: 8px 12px; gap: 4px 12px; flex: none; } .play .ball.mid { width: 72px; grid-row: 1 / 3; } .play .ball.mid > span { font-size: 31px; }
+.play .caller:not(:has(.goals)) .ball.mid { grid-row: 1; }
+.said { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; } .play .ball.tiny { width: 34px; }
+.chip { min-height: 40px; padding: 0 12px; border-radius: 20px; background: var(--night2); white-space: nowrap; }
+.play .caller .goals { grid-column: 2; gap: 2px 12px; font-size: 16px; } .play .goals small { display: inline; margin-left: 4px; }
+.play > .offline, .play > .won { margin: 0 12px; flex: none; padding: 6px 12px; } .play .tools { margin: 0 12px; flex: none; } .play .tools .btn { min-height: 42px; box-shadow: none; }
+.play .dock { position: static; flex: none; padding: 4px 12px calc(12px + env(safe-area-inset-bottom)); background: none; } .play .bingo { min-height: 62px; }
+.play .cards { flex: 1; min-height: 0; overflow-y: auto; margin: 0 12px; gap: 10px; container-type: inline-size; grid-template-columns: minmax(0, 1fr); align-items: center; grid-auto-rows: 100%; }
+.play .cards.n2 { grid-auto-rows: max(200px, calc(50% - 5px)); } .play .cards.n3 { grid-auto-rows: max(200px, 46%); }
+.play .card { height: min(100%, 112cqw); padding: 5px; container-type: size; display: flex; flex-direction: column; box-shadow: none; }
+.play .letters { font-size: min(11cqw, 10cqh); line-height: 1.25; } .play .grid { flex: 1; min-height: 0; grid-template-rows: repeat(5, minmax(0, 1fr)); }
+.play .grid > * { aspect-ratio: auto; min-height: 0; font-size: min(14cqw, 14cqh); } .play .grid .free { font-size: min(7cqw, 7.5cqh); }
+.play .grid .on::before, .slot .grid .on::before { inset: 5% auto 5% 50%; aspect-ratio: 1; translate: -50% 0; }
+.slot .grid > * { aspect-ratio: 1.45; font-size: 11cqw; } .slot .grid .free { font-size: 6cqw; } .slot .letters { font-size: 9cqw; }
+@media (min-width: 760px) {
+  .play .cards.n2, .play .cards.n3 { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 100%; } .play .cards.n3 { grid-auto-rows: max(240px, calc(50% - 5px)); }
+  .play .cards:not(.n1) .card { height: min(100%, 56cqw); }
+}
+@media (max-height: 520px) { .play { height: auto; min-height: 100dvh; } .play .cards { flex: none; overflow: visible; grid-auto-rows: 260px !important; } .play .dock { position: sticky; bottom: 0; } }
