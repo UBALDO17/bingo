@@ -16,7 +16,7 @@ if (!url) {
   url = `http://localhost:${srv.address().port}/`;
 }
 mkdirSync("test-results", { recursive: true });
-const b = await chromium.launch({ headless: true, channel: process.env.CHANNEL || "chrome" });
+const b = await chromium.launch({ headless: true, channel: process.env.CHANNEL || "chrome", args: process.env.RESOLVE ? [`--host-resolver-rules=MAP ${process.env.RESOLVE}`] : [] });
 const errors = [];
 
 async function phone(tag) {
