@@ -171,3 +171,4 @@ body:has(.play) { position: fixed; inset: 0; overflow: hidden; } .play .caller, 
   .play .grid .on::before { inset: 50% auto auto 50%; width: min(90%, 17cqh); translate: -50% -50%; }
   .play .caller .tray { display: none; } .play .toast { left: auto; }
 }
+.paused { background: var(--yellow); color: var(--ink); border-radius: 20px; padding: 6px 18px; font-size: 20px; } .dock .pause { flex: 0 0 34%; }

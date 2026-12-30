@@ -93,7 +93,7 @@ function publish() {
   clearTimeout(sendTimer); sendTimer = null;
   if (!H) return;
   room.send("state", {
-    round: H.round, patterns: H.patterns, called: H.called,
+    round: H.round, patterns: H.patterns, called: H.called, paused: !!H.paused,
     roster: Object.fromEntries(Object.entries(H.players).map(([id, p]) => [id, p.rev])),
     claims: H.claims.map(({ cid, pid, name, status, missing, pats, at }) => ({ cid, pid, name, status, missing, pats, at })),
   });
@@ -134,7 +134,7 @@ function decide(status) {
   startAuto(); saveHost(); publish(); render();
 }
 function call(n) {
-  if (!n || H.called.includes(n) || H.claims.some((c) => c.status === "open")) return;
+  if (!n || H.paused || H.called.includes(n) || H.claims.some((c) => c.status === "open")) return;
   H.called.push(n); saveHost(); publish(); if (H.voice) chime(); say(spoken(n), true); render();
 }
 function drawNext() {
@@ -145,12 +145,12 @@ function drawNext() {
 function stopAuto() { clearTimeout(autoTimer); autoTimer = null; if (H) H.auto = 0; }
 const allPrizesWon = () => H.patterns.every((k) => H.claims.some((c) => c.status === "win" && c.pats.includes(k)));
 function startAuto() {
-  if (H.manual || !H.called.length || H.called.length >= 75 || allPrizesWon() || H.claims.some((c) => c.status === "open")) return;
+  if (H.paused || H.manual || !H.called.length || H.called.length >= 75 || allPrizesWon() || H.claims.some((c) => c.status === "open")) return;
   H.auto = H.autoPref; autoTick();
 }
 function autoTick() { clearTimeout(autoTimer); if (H?.auto) autoTimer = setTimeout(() => { drawNext(); autoTick(); }, H.auto * 1000); }
 function newRound() {
-  stopAuto(); H.round++; H.called = []; H.claims = [];
+  stopAuto(); H.round++; H.called = []; H.claims = []; H.paused = false;
   for (const p of Object.values(H.players)) p.late = 0;
   ui = {}; saveHost(); publish(); render();
 }
@@ -265,13 +265,13 @@ function hostView() {
     ${n === 0 ? `${share}${who}<section class="setup">${settings}</section>` : `
       <section class="stage" aria-live="polite">${ball(last, "big", `b${H.round}-${n}`)}
         <div class="tray">${H.called.slice(-6, -1).reverse().map((x) => ball(x)).join("")}</div>
-        <p>${n} of 75 called</p></section>
-      ${H.manual ? "" : `<div class="seg auto"><span>Auto call</span>${[[0, "Off"], [3, "3s"], [5, "5s"], [7, "7s"], [10, "10s"]].map(([v, l]) => `<button data-act="auto" data-v="${v}" aria-pressed="${H.auto === v}">${l}</button>`).join("")}</div>`}
+        <p>${n} of 75 called</p>${H.paused ? `<strong class="paused">Paused</strong>` : ""}</section>
+      ${H.manual ? "" : `<div class="seg auto"><span>Auto call</span>${[[0, "Off"], [3, "3s"], [5, "5s"], [7, "7s"], [10, "10s"]].map(([v, l]) => `<button data-act="auto" data-v="${v}" aria-pressed="${(H.paused ? H.autoPref : H.auto) === v}">${l}</button>`).join("")}</div>`}
       ${goals(H)}${allWon ? `<p class="won">${H.patterns.length > 1 ? "All prizes are won" : "This round is won"}. Start a new round when ready.</p>` : ""}`}
     ${n || H.manual ? boardHtml(H.called, H.manual ? "hit" : "") : ""}
     ${n ? `
       <div class="row"><button class="btn small white" data-act="invite">Players and code</button><button class="btn small white" data-act="asknew">New round</button></div>` : ""}
-    <div class="dock">${allWon ? `<button class="btn blue" data-act="newround">New round</button>` : ""}${H.manual ? `<p class="docknote">Tap the number on the board when you draw it</p>${n ? `<button class="btn white" data-act="unhit">Erase last</button>` : ""}` : `<button class="btn red" data-act="next" ${n >= 75 || open ? "disabled" : ""}>${n ? "Next number" : "Call the first number"}</button>`}</div>
+    <div class="dock">${allWon ? `<button class="btn blue" data-act="newround">New round</button>` : ""}${H.manual ? `<p class="docknote">Tap the number on the board when you draw it</p>${n ? `<button class="btn white" data-act="unhit">Erase last</button>` : ""}` : H.paused ? `<button class="btn red" data-act="resumecalls">Continue the game</button>` : `${n && n < 75 && !allWon ? `<button class="btn white pause" data-act="pause">Pause</button>` : ""}<button class="btn red" data-act="next" ${n >= 75 || open ? "disabled" : ""}>${n ? "Next number" : "Call the first number"}</button>`}</div>
     ${open ? claimSheet(open) : ui.voices ? voiceSheet() : ui.invite ? sheet("invite", "Players", `${share}${who}<button class="btn blue" data-act="close">Close</button>`)
       : ui.ask ? sheet("ask", "Please confirm", ui.ask === "new" ? `<h2>Start a new round?</h2><p>All called numbers are cleared. Players keep their cards.</p><button class="btn red" data-act="newround">Start new round</button><button class="btn white" data-act="close">Keep playing</button>`
         : `<h2>Leave the announcer screen?</h2><p>The game waits. You can continue it from the first page.</p><button class="btn red" data-act="leave">Leave</button><button class="btn white" data-act="close">Stay</button>`) : ""}
@@ -328,7 +328,7 @@ function playView() {
   const anyMarks = P.marks.some((m) => m.length);
   return `<main class="player play"><header class="caller">
       ${last ? ball(last, "mid", `p${S.round}-${called.length}`) : `<span class="ball blank mid"></span>`}
-      <div class="said">${last ? `<div class="tray">${called.slice(-5, -1).reverse().map((n) => ball(n, "tiny")).join("")}</div>` : `<p class="soon">${S ? "Waiting for the first number" : "Getting ready"}</p>`}
+      <div class="said">${S?.paused ? `<strong class="paused" role="status">Paused</strong>` : last ? `<div class="tray">${called.slice(-5, -1).reverse().map((n) => ball(n, "tiny")).join("")}</div>` : `<p class="soon">${S ? "Waiting for the first number" : "Getting ready"}</p>`}
         <button class="chip" data-act="called">See all</button></div>
       ${S ? goals(S) : ""}</header>
     ${netNote()}${checking && checking.pid !== P.id ? `<p class="won">${esc(checking.name)} called BINGO! Checking the card…</p>` : ""}
@@ -363,9 +363,11 @@ const actions = {
     const next = Object.keys(PATTERNS).filter((k) => (k === d.k) !== H.patterns.includes(k)); // keeps easy to hard order
     if (!next.length) return toast("Keep at least one way to win.");
     H.patterns = next; saveHost(); publish(); },
-  manual(d) { H.manual = !!d.v; saveHost(); },
+  manual(d) { H.paused = false; H.manual = !!d.v; saveHost(); },
   auto(d) { stopAuto(); H.autoPref = Number(d.v); startAuto(); saveHost(); },
   next() { const first = !H.called.length; drawNext(); if (first) startAuto(); else if (H.auto) autoTick(); },
+  pause() { stopAuto(); H.paused = true; saveHost(); publish(); say("The game is paused.", true); },
+  resumecalls() { H.paused = false; startAuto(); saveHost(); publish(); say("Let's continue!", true); },
   hit(d) { call(Number(d.n)); },
   unhit() { const n = H.called.pop(); saveHost(); publish(); if (n) toast(`${callName(n)} erased`); },
   win() { decide("win"); }, nowin() { decide("no"); }, newround() { newRound(); scrollTo(0, 0); },

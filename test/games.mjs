@@ -141,6 +141,22 @@ async function autoCall() {
   await off(host); const n = await count(); await host.waitForTimeout(3500); assert.equal(await count(), n, "Off stops it");
 }
 
+async function pauseGame() {
+  const { host, code } = await newGame(); const p = await join(code, "Pau"); await act(p, "ready"); await host.waitForSelector("text=1 player, 1 card");
+  const count = () => host.locator(".stage p").innerText();
+  await act(host, "next"); await lastBall(p); const card = () => p.locator(".card").boundingBox(), spot = await card();
+  await act(host, "pause"); await p.waitForSelector(".caller .paused"); const n = await count(); await host.shot("25-paused"); await p.shot("26-paused-player");
+  assert.deepEqual(await card(), spot, "card must not move");
+  await host.waitForTimeout(3000); assert.equal(await count(), n, "auto call waits");
+  await p.locator(".grid button").first().click(); assert.equal(await p.locator(".grid button.on").count(), 1); // stamping still works
+  await host.reload(); await host.waitForSelector(".stage .paused"); assert.equal(await count(), n); // stays paused after a reload
+  for (let i = 1; i < 5; i++) await p.locator(".grid button").nth(i).click();
+  await host.waitForSelector(".offline", { state: "detached" }); await callBingo(p); await host.waitForSelector("#claim"); await act(host, "nowin");
+  await host.waitForTimeout(5500); assert.equal(await count(), n, "a checked claim must not end the pause");
+  await act(host, "resumecalls"); await p.waitForSelector(".caller .paused", { state: "detached" });
+  await host.waitForSelector('.stage p:text-is("2 of 75 called")'); // calls again by itself
+}
+
 async function twoPrizes() {
   const { host, code } = await newGame(); const ana = await join(code, "Ana"); await act(ana, "ready"); await host.waitForSelector("text=1 player, 1 card");
   await act(host, "pattern", 0); await host.waitForSelector("text=Keep at least one"); // the last one can't be switched off
@@ -178,7 +194,7 @@ async function manyCardsStayPut() {
   await act(p, "page", 2); assert.equal(await p.locator(".grid button.on").count(), 1); // stamps stay with their card
 }
 
-const t0 = Date.now(), games = [cardsAndRealBalls, falseClaimEraseReload, winAndNewRound, twoPrizes, wrongCode, manyCardsStayPut, autoCall];
+const t0 = Date.now(), games = [cardsAndRealBalls, falseClaimEraseReload, winAndNewRound, twoPrizes, wrongCode, manyCardsStayPut, autoCall, pauseGame];
 const res = await Promise.allSettled(games.map((g) => g()));
 res.forEach((r, i) => console.log(r.status === "fulfilled" ? "PASS" : "FAIL", games[i].name, r.reason?.stack?.slice(0, 700) ?? ""));
 console.log("page errors:", errors.length ? errors : "none", `${Math.round((Date.now() - t0) / 1000)}s`);
