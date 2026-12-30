@@ -214,16 +214,23 @@ async function twoPrizes() {
 async function manyCardsStayPut() {
   const { host, code } = await newGame(); const p = await join(code, "Mia");
   for (let i = 0; i < 4; i++) await act(p, "addrandom"); await act(p, "ready"); await host.waitForSelector("text=1 player, 5 cards");
-  await act(host, "next"); await off(host); await lastBall(p); assert.equal(await p.locator(".card").count(), 2);
+  await act(host, "next"); await off(host); await lastBall(p); assert.equal(await p.locator(".card").count(), 4);
+  for (const [w, h] of [[375, 667], [390, 844], [412, 915], [320, 568], [360, 700]]) {
+    await p.setViewportSize({ width: w, height: h }); await p.locator(".grid button").nth(1).click(); await p.shot(`31-four-${w}`); await p.locator(".grid button").nth(1).click();
+    const m = await p.evaluate(() => { const d = document.querySelector(".dock").getBoundingClientRect().top, b = document.querySelector(".grid button").getBoundingClientRect(); return { fit: [...document.querySelectorAll(".card")].every((c) => { const r = c.getBoundingClientRect(); return r.top >= 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= d + 1; }), cell: [Math.round(b.width), Math.round(b.height)] }; });
+    console.log(`four cards at ${w}x${h}:`, JSON.stringify(m)); assert.ok(m.fit, "four cards fit");
+    assert.ok(await p.evaluate(() => [...document.querySelectorAll(".card .grid > * > span")].every((e) => { const a = e.getBoundingClientRect(), b = e.parentElement.getBoundingClientRect(); return a.left >= b.left && a.right <= b.right; })), "no text is cut off in its box");
+  }
   const spot = () => p.evaluate(() => [...document.querySelectorAll(".caller, .card, .dock")].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); }).join("|") + "|" + scrollX + "," + scrollY);
   const before = await spot(), cdp = await p.context().newCDPSession(p);
   for (const [dx, dy] of [[0, -250], [0, 250], [-200, 0], [200, 0]]) { // real finger swipes on the cards
     await cdp.send("Input.synthesizeScrollGesture", { x: 180, y: 350, xDistance: dx, yDistance: dy, gestureSourceType: "touch", speed: 2000 });
     assert.equal(await spot(), before, "moved when swiped");
   }
-  await p.shot("22-five-cards"); await act(p, "page", 2); assert.equal(await p.locator(".card").count(), 1);
+  await p.shot("22-five-cards"); await act(p, "page", 1); assert.equal(await p.locator(".card").count(), 1);
   await p.locator(".grid button").first().click(); await act(p, "page", 0); assert.equal(await p.locator(".grid button.on").count(), 0);
-  await act(p, "page", 2); assert.equal(await p.locator(".grid button.on").count(), 1); // stamps stay with their card
+  await act(p, "page", 1); assert.equal(await p.locator(".grid button.on").count(), 1); // stamps stay with their card
+  const q = await join(code, "Tri"); await act(q, "addrandom"); await act(q, "addrandom"); await act(q, "ready"); await lastBall(q); assert.equal(await q.locator(".card").count(), 3); assert.equal(await q.locator(".pages").count(), 0); await q.shot("32-three");
 }
 
 const t0 = Date.now(), games = [cardsAndRealBalls, falseClaimEraseReload, winAndNewRound, twoPrizes, wrongCode, manyCardsStayPut, autoCall, pauseGame, cardsKeptForNextDay, updatesByItself];

@@ -173,3 +173,11 @@ body:has(.play) { position: fixed; inset: 0; overflow: hidden; } .play .caller, 
 }
 .paused { background: var(--yellow); color: var(--ink); border-radius: 20px; padding: 6px 18px; font-size: 20px; } .dock .pause { flex: 0 0 34%; }
 .kept { background: var(--yellow); color: var(--ink); border-radius: 18px; padding: 12px 14px; display: grid; gap: 8px; text-align: center; } .home > .btn { margin-top: 10px; }
+/* Three or four cards on a phone: two by two. A third card alone in its row gets the full width. */
+@media (max-width: 759px) and (min-height: 521px) {
+  .play .cards.n3, .play .cards.n4 { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: calc(50% - 4px); gap: 8px; margin: 0 8px; }
+  .play .cards.n3 .card, .play .cards.n4 .card { height: min(100%, 88cqw); padding: 3px; } .play .cards.n3 .card:last-child { grid-column: 1 / -1; }
+  .play .cards.n4 .grid > :not(.free) { font-size: min(15.5cqw, 14cqh); }
+}
+/* The stamp stays a circle inside its box, whether the box is wide or tall. */
+.play .cards .grid .on::before { inset: 50% auto auto 50%; width: min(92%, 16cqh); translate: -50% -50%; }

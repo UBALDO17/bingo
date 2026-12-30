@@ -339,7 +339,7 @@ function playView() {
   const mine = S?.claims.filter((c) => c.pid === P.id) ?? [], left = S ? openPatterns(S, P.id) : ["line"], over = !left.length, iWon = mine.some((c) => c.status === "win");
   const checking = S?.claims.find((c) => c.status === "open"), waiting = P.claim || mine.some((c) => c.status === "open");
   // No scrolling while playing: more cards than fit are split into pages with their own buttons.
-  const per = innerWidth >= 760 && innerHeight > 520 ? 4 : 2, pages = Math.ceil(P.cards.length / per), page = Math.min(ui.page ?? 0, pages - 1);
+  const per = innerHeight <= 520 && innerWidth > innerHeight ? 2 : 4, pages = Math.ceil(P.cards.length / per), page = Math.min(ui.page ?? 0, pages - 1);
   const shown = P.cards.map((c, ci) => [c, ci]).slice(page * per, page * per + per);
   const anyMarks = P.marks.some((m) => m.length);
   return `<main class="player play"><header class="caller">
@@ -350,7 +350,7 @@ function playView() {
     ${netNote()}
     <div class="row tools"><button class="btn small white" data-act="undo" ${ui.undo.length ? "" : "disabled"}>Undo</button><button class="btn small white" data-act="clearmarks" ${anyMarks ? "" : "disabled"}>Erase all</button>
       ${S && !called.length ? `<button class="btn small white" data-act="change">Change cards</button>` : ""}</div>
-    ${pages > 1 ? `<div class="seg pages">${Array.from({ length: pages }, (_, i) => { const a = i * per + 1, z = Math.min(P.cards.length, a + per - 1); return `<button data-act="page" data-v="${i}" aria-pressed="${i === page}" aria-label="Show cards ${a} to ${z}">${i ? "" : "Cards "}${a === z ? a : `${a}–${z}`}</button>`; }).join("")}</div>` : ""}
+    ${pages > 1 ? `<div class="seg pages">${Array.from({ length: pages }, (_, i) => { const a = i * per + 1, z = Math.min(P.cards.length, a + per - 1); return `<button data-act="page" data-v="${i}" aria-pressed="${i === page}" aria-label="Show cards ${a} to ${z}">${a === z ? `Card ${a}` : `Cards ${a}–${z}`}</button>`; }).join("")}</div>` : ""}
     <div class="cards n${shown.length}">${shown.map(([c, ci]) => cardHtml(c, ci, { marks: P.marks[ci], act: "mark" })).join("")}</div>
     <div class="dock"><button class="btn red bingo" data-act="bingo" ${over || waiting ? "disabled" : ""}>${over ? (iWon ? "You won!" : "All prizes are won") : waiting ? "Telling the announcer…" : "BINGO!"}</button></div>
     ${checking && ui.hidden !== checking.cid ? sheet("checking", "Bingo check", `${checkedCard(checking, S)}<p>The announcer is deciding.</p><button class="btn blue" data-act="hidecheck">Back to my cards</button>`)
