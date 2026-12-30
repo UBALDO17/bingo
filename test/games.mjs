@@ -113,6 +113,7 @@ async function winAndNewRound() {
   await callBingo(ana); await host.waitForSelector(".verdict.good"); await host.shot("10-claim");
   const shownCard = (p, id) => p.locator(id + " .mini .grid > *").evaluateAll((l) => l.map((e) => e.innerText + e.className));
   await cy.waitForSelector("#checking .verdict.good"); await cy.shot("29-everyone-sees");
+  const size = await cy.locator("#checking .mini .grid").boundingBox(); assert.ok(size.height > 150 && Math.abs(size.width - size.height) < 12, "card in the popup is drawn properly " + JSON.stringify(size));
   assert.deepEqual(await shownCard(cy, "#checking"), await shownCard(host, "#claim"), "players see the same card as the announcer");
   await act(cy, "hidecheck"); await cy.waitForSelector("#checking", { state: "detached" }); // can go back to their own cards
   const said = await host.evaluate(() => window.said); assert.ok(said.includes("Bingo! Ana has bingo!"), said.join("|"));
@@ -176,6 +177,18 @@ async function cardsKeptForNextDay() {
   await two.host.waitForSelector("text=1 player, 2 cards"); assert.deepEqual(await numbers(), mine); assert.equal(await p.locator(".grid button.on").count(), 0);
 }
 
+async function updatesByItself() {
+  const { host, code } = await newGame(), p = await join(code, "Uma"); await act(p, "ready"); await host.waitForSelector("text=1 player, 1 card");
+  await act(host, "next"); await off(host); await lastBall(p); await p.locator(".grid button").nth(3).click(); const cards = await p.locator(".grid > *").allInnerTexts();
+  let loads = 0, hostLoads = 0; p.on("load", () => loads++); host.on("load", () => hostLoads++);
+  for (const x of [p, host]) await x.route(/check=/, (r) => r.fulfill({ contentType: "text/html", body: '<script src="app.js?v=ffff0000"></script>' }));
+  await p.waitForSelector(".toast", { state: "detached" });
+  const wake = (x) => x.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await Promise.all([wake(p), wake(host)]); await p.waitForTimeout(2500); await lastBall(p); await Promise.all([wake(p), wake(host)]); await p.waitForTimeout(4000);
+  assert.equal(loads, 1, "player page reloads once, no loop"); assert.equal(hostLoads, 0, "announcer is not interrupted during a round");
+  assert.deepEqual(await p.locator(".grid > *").allInnerTexts(), cards); assert.equal(await p.locator(".grid button.on").count(), 1);
+}
+
 async function twoPrizes() {
   const { host, code } = await newGame(); const ana = await join(code, "Ana"); await act(ana, "ready"); await host.waitForSelector("text=1 player, 1 card");
   await act(host, "pattern", 0); await host.waitForSelector("text=Keep at least one"); // the last one can't be switched off
@@ -213,7 +226,7 @@ async function manyCardsStayPut() {
   await act(p, "page", 2); assert.equal(await p.locator(".grid button.on").count(), 1); // stamps stay with their card
 }
 
-const t0 = Date.now(), games = [cardsAndRealBalls, falseClaimEraseReload, winAndNewRound, twoPrizes, wrongCode, manyCardsStayPut, autoCall, pauseGame, cardsKeptForNextDay];
+const t0 = Date.now(), games = [cardsAndRealBalls, falseClaimEraseReload, winAndNewRound, twoPrizes, wrongCode, manyCardsStayPut, autoCall, pauseGame, cardsKeptForNextDay, updatesByItself];
 const res = await Promise.allSettled(games.map((g) => g()));
 res.forEach((r, i) => console.log(r.status === "fulfilled" ? "PASS" : "FAIL", games[i].name, r.reason?.stack?.slice(0, 700) ?? ""));
 console.log("page errors:", errors.length ? errors : "none", `${Math.round((Date.now() - t0) / 1000)}s`);

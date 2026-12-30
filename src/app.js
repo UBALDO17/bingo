@@ -1,5 +1,6 @@
 import morphdom from "morphdom";
 import qrcode from "qrcode-generator";
+import { autoUpdate } from "./update.js";
 import { joinRoom } from "./net.js";
 import { niceVoices, voiceLabel } from "./voice.js";
 import { LETTERS, FREE, MAX_CARDS, PATTERNS, colOf, callName, columnNumbers, randInt, fillCard, isValidCard, bestWin, checkClaim, openPatterns } from "./game.js";
@@ -456,3 +457,11 @@ function route() {
 window.addEventListener("resize", () => { if (view === "player" && !ui.draft) render(); });
 window.addEventListener("hashchange", () => location.reload());
 route();
+// Players: cards and stamps are saved, so any quiet moment is fine. The announcer: only before the first number,
+// because a reload would stop auto call and the voice until the next tap.
+autoUpdate(() => {
+  if (document.activeElement?.tagName === "INPUT") return false;
+  if (view === "host") return !H.called.length && !ui.ask && !ui.invite && !ui.voices;
+  if (view === "player") return !ui.draft && !ui.board && !ui.winner && !ui.toast && !P.claim && !S?.claims.some((c) => c.status === "open");
+  return !ui.name && !ui.code;
+});
